@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { TextureFactory } from './TextureFactory';
 
 export const LANE_WIDTH = 2.6;
@@ -169,6 +170,12 @@ export class Player {
   private readonly rightArm: ArticulatedArm;
   private readonly leftLeg: ArticulatedLeg;
   private readonly rightLeg: ArticulatedLeg;
+
+  // Optional rigged runner.glb model + AnimationMixer (falls back to HD Los Kaka's runner)
+  private gltfRoot: THREE.Group | null = null;
+  private mixer: THREE.AnimationMixer | null = null;
+  private gltfActions: Partial<Record<'Run' | 'Jump' | 'Roll' | 'Idle', THREE.AnimationAction>> = {};
+  private activeClipName: 'Run' | 'Jump' | 'Roll' | 'Idle' | null = null;
 
   // Dynamic character-themed PBR materials swapped live by setCharacter()
   private readonly hoodieTorsoMat: THREE.MeshStandardMaterial;
@@ -824,6 +831,130 @@ export class Player {
     this.selectionPulse = 1.0;
   }
 
+  /**
+   * Optionally attaches a rigged runner.glb model with THREE.AnimationMixer
+   * supporting Run / Jump / Roll / Idle clips. Keeps the procedural HD Los Kaka's
+   * runner intact whenever no GLB is supplied.
+   */
+  public attachGltfModel(gltf: GLTF): void {
+    if (this.gltfRoot) {
+      this.bodyRoot.remove(this.gltfRoot);
+      this.gltfRoot = null;
+    }
+    if (this.mixer) {
+      this.mixer.stopAllAction();
+      this.mixer = null;
+    }
+    this.gltfActions = {};
+    this.activeClipName = null;
+
+    const modelScene = gltf.scene;
+    enableShadows(modelScene);
+
+    // Normalize imported model scale to ~1.80 m height with feet planted at y = 0
+    const wrapper = new THREE.Group();
+    wrapper.add(modelScene);
+
+    const box = new THREE.Box3().setFromObject(modelScene);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    if (size.y > 0.001) {
+      const targetHeight = 1.8;
+      const scale = targetHeight / size.y;
+      modelScene.scale.multiplyScalar(scale);
+      box.setFromObject(modelScene);
+      box.getCenter(center);
+      modelScene.position.x -= center.x;
+      modelScene.position.z -= center.z;
+      modelScene.position.y -= box.min.y;
+    }
+
+    this.gltfRoot = wrapper;
+    this.pelvisGroup.visible = false;
+    this.bodyRoot.add(wrapper);
+
+    const mixer = new THREE.AnimationMixer(modelScene);
+    this.mixer = mixer;
+
+    const findClip = (
+      exact: string,
+      patterns: readonly string[]
+    ): THREE.AnimationClip | undefined => {
+      const lowerExact = exact.toLowerCase();
+      return (
+        gltf.animations.find((c) => c.name.trim().toLowerCase() === lowerExact) ??
+        gltf.animations.find((c) =>
+          patterns.some((p) => c.name.toLowerCase().includes(p))
+        )
+      );
+    };
+
+    const runClip = findClip('Run', ['run', 'sprint', 'jog']) ?? gltf.animations[0];
+    const jumpClip = findClip('Jump', ['jump', 'leap', 'air']);
+    const rollClip = findClip('Roll', ['roll', 'slide', 'crouch', 'duck']);
+    const idleClip = findClip('Idle', ['idle', 'stand', 'breathe']) ?? runClip;
+
+    if (runClip) {
+      const action = mixer.clipAction(runClip);
+      action.setLoop(THREE.LoopRepeat, Infinity);
+      this.gltfActions.Run = action;
+    }
+    if (jumpClip) {
+      const action = mixer.clipAction(jumpClip);
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = true;
+      this.gltfActions.Jump = action;
+    }
+    if (rollClip) {
+      const action = mixer.clipAction(rollClip);
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = true;
+      this.gltfActions.Roll = action;
+    }
+    if (idleClip) {
+      const action = mixer.clipAction(idleClip);
+      action.setLoop(THREE.LoopRepeat, Infinity);
+      this.gltfActions.Idle = action;
+    }
+
+    this.playGltfClip('Idle', 1);
+  }
+
+  private playGltfClip(
+    target: 'Run' | 'Jump' | 'Roll' | 'Idle',
+    speedScale = 1
+  ): void {
+    const desired =
+      this.gltfActions[target] ??
+      this.gltfActions.Run ??
+      this.gltfActions.Idle;
+    if (!desired) return;
+
+    const resolvedName: 'Run' | 'Jump' | 'Roll' | 'Idle' = this.gltfActions[target]
+      ? target
+      : this.gltfActions.Run
+        ? 'Run'
+        : 'Idle';
+
+    if (this.activeClipName !== resolvedName) {
+      const prev = this.activeClipName ? this.gltfActions[this.activeClipName] : undefined;
+      if (prev && prev !== desired) {
+        prev.fadeOut(0.14);
+      }
+      desired.reset();
+      desired.enabled = true;
+      desired.setEffectiveWeight(1);
+      desired.fadeIn(0.14);
+      desired.play();
+      this.activeClipName = resolvedName;
+    }
+
+    desired.setEffectiveTimeScale(speedScale);
+  }
+
   public get x(): number {
     return this.group.position.x;
   }
@@ -925,18 +1056,36 @@ export class Player {
       this.selectionPulse = Math.max(0, this.selectionPulse - dt * 3.2);
     }
 
-    // Procedural high-fluidity parkour animation
-    if (isRunning) {
-      this.runPhase += dt * (speed * 0.64);
+    if (this.mixer && this.gltfRoot) {
+      // Optional GLB/mocap runner playback (Run / Jump / Roll / Idle)
+      const targetClip: 'Run' | 'Jump' | 'Roll' | 'Idle' = this.isSliding
+        ? 'Roll'
+        : !this.isGrounded
+          ? 'Jump'
+          : isRunning
+            ? 'Run'
+            : 'Idle';
+      const speedScale = targetClip === 'Run' ? THREE.MathUtils.clamp(speed / 16, 0.85, 1.8) : 1;
+      this.playGltfClip(targetClip, speedScale);
+
+      const fallbackSlideCompress = this.isSliding && !this.gltfActions.Roll ? 0.62 : 1;
+      this.bodyRoot.scale.y += (fallbackSlideCompress - this.bodyRoot.scale.y) * Math.min(1, dt * 18);
+      this.bodyRoot.position.y += (0 - this.bodyRoot.position.y) * Math.min(1, dt * 16);
+      this.bodyRoot.rotation.x += (0 - this.bodyRoot.rotation.x) * Math.min(1, dt * 16);
+      this.mixer.update(dt);
     } else {
-      this.runPhase += dt * 2.5;
-    }
+      // Procedural high-fluidity parkour animation (default Los Kaka's HD runner)
+      if (isRunning) {
+        this.runPhase += dt * (speed * 0.64);
+      } else {
+        this.runPhase += dt * 2.5;
+      }
 
-    const blend = Math.min(1, dt * 16);
-    const targetScaleY = this.isSliding ? 0.62 : 1;
-    this.bodyRoot.scale.y += (targetScaleY - this.bodyRoot.scale.y) * Math.min(1, dt * 18);
+      const blend = Math.min(1, dt * 16);
+      const targetScaleY = this.isSliding ? 0.62 : 1;
+      this.bodyRoot.scale.y += (targetScaleY - this.bodyRoot.scale.y) * Math.min(1, dt * 18);
 
-    if (this.isSliding) {
+      if (this.isSliding) {
       // Smooth compact forward parkour tuck-and-roll
       const slideProgress = 1 - THREE.MathUtils.clamp(this.slideTimer / SLIDE_DURATION, 0, 1);
       const tuckPulse = Math.sin(slideProgress * Math.PI);
@@ -1075,6 +1224,7 @@ export class Player {
       this.rightArm.shoulder.rotation.x = -0.08 - breathe * 0.04;
       this.rightArm.shoulder.rotation.z = 0.16 + popLift * 1.4;
       this.rightArm.elbow.rotation.x = 0.38;
+      }
     }
 
     // Keep contact shadow planted cleanly on surface beneath runner
@@ -1129,5 +1279,8 @@ export class Player {
     this.head.rotation.set(0, 0, 0);
     this.shadowMesh.position.set(0, 0.03, 0);
     this.shadowMesh.scale.setScalar(1);
+    if (this.mixer && this.gltfRoot) {
+      this.playGltfClip('Idle', 1);
+    }
   }
 }

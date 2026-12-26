@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LED_BILLBOARD_COUNT, TextureFactory } from './TextureFactory';
 
 const AVENUE_Y = -8;
@@ -12,6 +13,7 @@ interface TrafficVehicle {
   laneX: number;
   direction: 1 | -1; // -1 = away from camera (-z), +1 = oncoming (+z)
   cruisingSpeed: number;
+  isCar: boolean;
 }
 
 export class CityScenery {
@@ -21,10 +23,13 @@ export class CityScenery {
   private readonly roadSegments: THREE.Group[] = [];
   private readonly cityBlocks: THREE.Group[] = [];
   private readonly vehicles: TrafficVehicle[] = [];
+  private customCarTemplate: THREE.Group | null = null;
 
   // Shared geometries
   private readonly unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
   private readonly billboardGeo = new THREE.PlaneGeometry(8.2, 4.1);
+  private readonly roadCenterLineGeo = new THREE.PlaneGeometry(0.18, BLOCK_LENGTH);
+  private readonly roadDashLineGeo = new THREE.PlaneGeometry(0.16, 2.8);
   private readonly waterTankGeo = new THREE.CylinderGeometry(1.15, 1.15, 2.2, 14);
   private readonly waterRoofGeo = new THREE.ConeGeometry(1.28, 0.72, 14);
   private readonly waterLegGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.4, 6);
@@ -66,6 +71,8 @@ export class CityScenery {
   private readonly darkMetalMat: THREE.MeshStandardMaterial;
   private readonly waterWoodMat: THREE.MeshStandardMaterial;
   private readonly roadMat: THREE.MeshStandardMaterial;
+  private readonly roadYellowLineMat: THREE.MeshStandardMaterial;
+  private readonly roadWhiteLineMat: THREE.MeshStandardMaterial;
   private readonly sidewalkMat: THREE.MeshStandardMaterial;
   private readonly trunkMat: THREE.MeshStandardMaterial;
   private readonly foliageMats: THREE.MeshStandardMaterial[];
@@ -84,11 +91,13 @@ export class CityScenery {
   constructor(textures?: TextureFactory) {
     this.textures = textures ?? new TextureFactory(4);
     this.wheelGeo.rotateZ(Math.PI / 2);
+    this.roadCenterLineGeo.rotateX(-Math.PI / 2);
+    this.roadDashLineGeo.rotateX(-Math.PI / 2);
     // Point stadium floodlight beam outward from light head
     this.stadiumBeamGeo.translate(0, -9.0, 0);
     this.stadiumBeamGeo.rotateX(Math.PI / 2);
 
-    // Style 1: Dark graphite/bronze curtain-wall towers with warm street-level vitrinas
+    // Style 1: Dark graphite/bronze curtain-wall towers reflecting the real HDRI sky
     for (let v = 0; v < 3; v++) {
       const pbr = this.textures.getGlassTowerPbr(v);
       this.glassTowerMats.push(
@@ -102,29 +111,39 @@ export class CityScenery {
           emissiveIntensity: 1.35,
           metalness: 0.68,
           roughness: 0.22,
-          envMapIntensity: 0.95
+          envMapIntensity: 1.05
         })
       );
     }
 
-    // Style 2 & 3: Dark brownstone brick & graphite-bronze stone with warm street-level vitrinas
-    for (let v = 0; v < 2; v++) {
-      const pbr = this.textures.getClassicBuildingPbr(v);
-      this.classicBuildingMats.push(
-        new THREE.MeshStandardMaterial({
-          map: pbr.map,
-          normalMap: pbr.normalMap,
-          normalScale: new THREE.Vector2(1.05, 1.05),
-          roughnessMap: pbr.roughnessMap,
-          emissiveMap: pbr.emissiveMap,
-          emissive: new THREE.Color(0xffcf87),
-          emissiveIntensity: 1.35,
-          metalness: 0.14,
-          roughness: 0.78,
-          envMapIntensity: 0.55
-        })
-      );
-    }
+    // Style 2 & 3: Real CC0 photographic brick & architectural concrete facades (Poly Haven)
+    const realBrickPbr = this.textures.getRealBrickPbr(3, 6);
+    const realConcreteWallPbr = this.textures.getRealConcretePbr(2, 5);
+    const realSidewalkConcretePbr = this.textures.getRealConcretePbr(1, 6);
+    const realMetalPbr = this.textures.getRealMetalPbr(1, 2);
+
+    this.classicBuildingMats.push(
+      new THREE.MeshStandardMaterial({
+        color: 0xb29e92,
+        map: realBrickPbr.map,
+        normalMap: realBrickPbr.normalMap,
+        normalScale: new THREE.Vector2(1.15, 1.15),
+        roughnessMap: realBrickPbr.roughnessMap,
+        metalness: 0.04,
+        roughness: 0.88,
+        envMapIntensity: 0.55
+      }),
+      new THREE.MeshStandardMaterial({
+        color: 0x7e858e,
+        map: realConcreteWallPbr.map,
+        normalMap: realConcreteWallPbr.normalMap,
+        normalScale: new THREE.Vector2(1.05, 1.05),
+        roughnessMap: realConcreteWallPbr.roughnessMap,
+        metalness: 0.06,
+        roughness: 0.86,
+        envMapIntensity: 0.58
+      })
+    );
 
     // 6 Giant LED billboards (Los Kaka's, Barça, Pizzas & Burgers, Voley & Fútbol)
     // Calibrated to emissiveIntensity 0.85 so colors stay vivid and never overexpose
@@ -160,40 +179,70 @@ export class CityScenery {
       side: THREE.DoubleSide
     });
 
-    const roadPbr = this.textures.getAvenueAsphaltPbr();
+    // Real CC0 photographic asphalt PBR on the lower avenue (y = -8)
+    const roadPbr = this.textures.getRealAsphaltPbr(3, 5);
     this.roadMat = new THREE.MeshStandardMaterial({
+      color: 0x626870,
       map: roadPbr.map,
       normalMap: roadPbr.normalMap,
-      normalScale: new THREE.Vector2(0.85, 0.85),
+      normalScale: new THREE.Vector2(1.0, 1.0),
       roughnessMap: roadPbr.roughnessMap,
-      roughness: 0.92,
-      metalness: 0.15,
-      envMapIntensity: 0.9
+      roughness: 0.76,
+      metalness: 0.12,
+      envMapIntensity: 1.05
+    });
+    this.roadYellowLineMat = new THREE.MeshStandardMaterial({
+      color: 0xdca018,
+      roughness: 0.72,
+      metalness: 0.05,
+      envMapIntensity: 0.5
+    });
+    this.roadWhiteLineMat = new THREE.MeshStandardMaterial({
+      color: 0xc8d0da,
+      roughness: 0.74,
+      metalness: 0.05,
+      envMapIntensity: 0.5
     });
 
     this.sidewalkMat = new THREE.MeshStandardMaterial({
-      color: 0x363c44,
-      roughness: 0.8,
-      metalness: 0.08,
-      envMapIntensity: 0.5
+      color: 0x767c84,
+      map: realSidewalkConcretePbr.map,
+      normalMap: realSidewalkConcretePbr.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: realSidewalkConcretePbr.roughnessMap,
+      roughness: 0.88,
+      metalness: 0.06,
+      envMapIntensity: 0.55
     });
     this.rooftopMat = new THREE.MeshStandardMaterial({
-      color: 0x262b33,
-      roughness: 0.85,
-      metalness: 0.14,
+      color: 0x4b515a,
+      map: realConcreteWallPbr.map,
+      normalMap: realConcreteWallPbr.normalMap,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughnessMap: realConcreteWallPbr.roughnessMap,
+      roughness: 0.88,
+      metalness: 0.08,
       envMapIntensity: 0.45
     });
     this.corniceMat = new THREE.MeshStandardMaterial({
-      color: 0x45403b,
-      roughness: 0.82,
-      metalness: 0.08,
-      envMapIntensity: 0.45
+      color: 0x64625e,
+      map: realConcreteWallPbr.map,
+      normalMap: realConcreteWallPbr.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: realConcreteWallPbr.roughnessMap,
+      roughness: 0.84,
+      metalness: 0.06,
+      envMapIntensity: 0.5
     });
     this.darkMetalMat = new THREE.MeshStandardMaterial({
-      color: 0x222831,
+      color: 0x353d48,
+      map: realMetalPbr.map,
+      normalMap: realMetalPbr.normalMap,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughnessMap: realMetalPbr.roughnessMap,
       roughness: 0.38,
       metalness: 0.78,
-      envMapIntensity: 0.75
+      envMapIntensity: 0.85
     });
     this.waterWoodMat = new THREE.MeshStandardMaterial({
       color: 0x4a3628,
@@ -386,12 +435,26 @@ export class CityScenery {
     const sidewalkGeo = new THREE.BoxGeometry(3.8, 0.36, BLOCK_LENGTH);
 
     for (let i = 0; i < BLOCK_COUNT; i++) {
-      // Dark wet lower avenue segment (y = -8)
+      // Dark wet lower avenue segment (y = -8) with real photographic asphalt PBR
       const roadSeg = new THREE.Group();
       const road = new THREE.Mesh(roadGeo, this.roadMat);
       road.position.y = AVENUE_Y;
       road.receiveShadow = true;
       roadSeg.add(road);
+
+      // Flush yellow double center divider & dashed white lane markings over real asphalt
+      for (const cx of [-0.22, 0.22]) {
+        const centerLine = new THREE.Mesh(this.roadCenterLineGeo, this.roadYellowLineMat);
+        centerLine.position.set(cx, AVENUE_Y + 0.018, 0);
+        roadSeg.add(centerLine);
+      }
+      for (const lx of [-7.0, 7.0]) {
+        for (let dz = -BLOCK_LENGTH / 2 + 3.2; dz < BLOCK_LENGTH / 2; dz += 6.4) {
+          const dash = new THREE.Mesh(this.roadDashLineGeo, this.roadWhiteLineMat);
+          dash.position.set(lx, AVENUE_Y + 0.018, dz);
+          roadSeg.add(dash);
+        }
+      }
 
       // Sidewalks, warm streetlights & subtle dark lower-sidewalk trees
       for (const side of [-1, 1] as const) {
@@ -722,6 +785,45 @@ export class CityScenery {
     return car;
   }
 
+  /**
+   * Optionally substitutes procedural traffic sedans/taxis on the lower avenue
+   * when public/assets/models/car.glb is bundled.
+   */
+  public attachCarGltfModel(gltf: GLTF): void {
+    const template = new THREE.Group();
+    const cloned = gltf.scene.clone(true);
+    template.add(cloned);
+
+    const box = new THREE.Box3().setFromObject(cloned);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    if (size.z > 0.001 && size.x > 0.001) {
+      const scale = 4.2 / Math.max(size.x, size.z);
+      cloned.scale.multiplyScalar(scale);
+      box.setFromObject(cloned);
+      box.getCenter(center);
+      cloned.position.x -= center.x;
+      cloned.position.z -= center.z;
+      cloned.position.y -= box.min.y;
+    }
+
+    this.customCarTemplate = template;
+    for (const v of this.vehicles) {
+      if (!v.isCar) continue;
+      for (const child of v.group.children) {
+        child.visible = false;
+      }
+      const instance = this.customCarTemplate.clone(true);
+      if (v.direction < 0) {
+        instance.rotation.y = Math.PI;
+      }
+      v.group.add(instance);
+    }
+  }
+
   private buildTrafficPool(): void {
     // 4 avenue lanes clearly visible on both sides below the elevated viaduct
     const laneXs = [-8.4, -5.6, 5.6, 8.4];
@@ -735,6 +837,7 @@ export class CityScenery {
       const isBus = slot === 1;
       const isVan = slot === 3;
       const isTaxi = slot === 0 || slot === 2;
+      const isCar = !isBus && !isVan;
       const vehicleGroup = isBus
         ? this.createBusMesh(direction)
         : isVan
@@ -746,7 +849,8 @@ export class CityScenery {
         group: vehicleGroup,
         laneX,
         direction,
-        cruisingSpeed: isBus ? 8.5 + (i % 3) * 1.4 : isVan ? 9.6 + (i % 3) * 1.5 : 10.5 + (i % 4) * 2.6
+        cruisingSpeed: isBus ? 8.5 + (i % 3) * 1.4 : isVan ? 9.6 + (i % 3) * 1.5 : 10.5 + (i % 4) * 2.6,
+        isCar
       });
     }
   }

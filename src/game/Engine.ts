@@ -5,6 +5,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { StatusBar } from '@capacitor/status-bar';
+import { AssetLoader, DEFAULT_SKY_HDR_PATH } from './AssetLoader';
 import { AudioManager } from './AudioManager';
 import { CityScenery } from './CityScenery';
 import { CoinManager } from './CoinManager';
@@ -29,6 +30,7 @@ export class Engine {
   private readonly bloomPass: UnrealBloomPass;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly assets: AssetLoader;
   private readonly textures: TextureFactory;
   private readonly particles: ParticleSystem;
   private readonly player: Player;
@@ -43,6 +45,8 @@ export class Engine {
   private readonly sunLight: THREE.DirectionalLight;
   private readonly sunDirection = new THREE.Vector3();
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private fallbackSky: Sky | null = null;
+  private isDestroyed = false;
 
   private readonly playerCenter = new THREE.Vector3();
   private readonly impactPos = new THREE.Vector3();
@@ -83,7 +87,7 @@ export class Engine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.78;
+    this.renderer.toneMappingExposure = 0.80;
 
     // Scene, physical clean blue sky & distant dark slate urban haze
     this.scene = new THREE.Scene();
@@ -93,6 +97,7 @@ export class Engine {
     this.camera.position.set(0, 4.1, 7.2);
     this.camera.lookAt(0, 1.8, -18);
 
+    this.assets = new AssetLoader();
     this.setupPhysicalSkyAndEnvironment();
     this.sunLight = this.setupLights();
 
@@ -107,7 +112,7 @@ export class Engine {
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
-    // Shared 1024px PBR TextureFactory & GPU ParticleSystem
+    // Shared PBR TextureFactory (real CC0 Poly Haven sets + procedural emblems) & GPU ParticleSystem
     this.textures = TextureFactory.fromRenderer(this.renderer);
     this.particles = new ParticleSystem();
 
@@ -149,6 +154,9 @@ export class Engine {
 
     // Sync initial safe coin spawns so coins glint immediately behind title screen
     this.coins.syncSpawns(this.track.getSafeCoinSpawns());
+
+    // Load photographic CC0 HDRI (sky.hdr) & any optional offline GLB models during READY
+    void this.loadRealAssetsAsync();
 
     // HUD & persistent records
     const records = Hud.loadRecords();
@@ -261,17 +269,18 @@ export class Engine {
   }
 
   private setupPhysicalSkyAndEnvironment(): void {
-    // High-contrast lateral sun: 32° elevation, -55° lateral azimuth (upper-left behind camera, never facing camera)
+    // High-contrast lateral sun: 32° elevation, -55° lateral azimuth (upper-left behind camera, aligned to sky HDRI)
     const phi = THREE.MathUtils.degToRad(90 - 32);
     const theta = THREE.MathUtils.degToRad(-55);
     this.sunDirection.setFromSphericalCoords(1, phi, theta);
 
+    // Lightweight synchronous procedural Sky shown only until sky.hdr finishes decoding
     const sky = new Sky();
     sky.scale.setScalar(450000);
     this.configureSkyUniforms(sky);
     this.scene.add(sky);
+    this.fallbackSky = sky;
 
-    // Bake HDR PMREM environment from clean blue sky with controlled intensity for dark steel reflections
     const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     pmremGenerator.compileEquirectangularShader();
 
@@ -283,11 +292,61 @@ export class Engine {
 
     this.envRenderTarget = pmremGenerator.fromScene(envScene, 0.04);
     this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.50;
+    this.scene.environmentIntensity = 0.55;
 
     pmremGenerator.dispose();
     envSky.geometry.dispose();
     envSky.material.dispose();
+  }
+
+  /**
+   * Loads the offline CC0 photographic HDRI (./assets/env/sky.hdr) via RGBELoader
+   * + PMREMGenerator and checks for optional offline GLB models (runner/train/car)
+   * without blocking initial render or breaking fallbacks.
+   */
+  private async loadRealAssetsAsync(): Promise<void> {
+    const [hdrTexture, optionalModels] = await Promise.all([
+      this.assets.loadHdrEnvironment(DEFAULT_SKY_HDR_PATH),
+      this.assets.loadOptionalModels()
+    ]);
+
+    if (this.isDestroyed) return;
+
+    if (hdrTexture) {
+      const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+      pmremGenerator.compileEquirectangularShader();
+
+      const nextEnvTarget = pmremGenerator.fromEquirectangular(hdrTexture);
+      pmremGenerator.dispose();
+
+      if (this.fallbackSky) {
+        this.scene.remove(this.fallbackSky);
+        this.fallbackSky.geometry.dispose();
+        this.fallbackSky.material.dispose();
+        this.fallbackSky = null;
+      }
+
+      this.envRenderTarget?.dispose();
+      this.envRenderTarget = nextEnvTarget;
+
+      // Apply calibrated photographic HDRI for deep metal/glass/wet-asphalt reflections without blowouts
+      this.scene.environment = nextEnvTarget.texture;
+      this.scene.environmentIntensity = 0.75;
+      this.scene.background = hdrTexture;
+      this.scene.backgroundBlurriness = 0.04;
+      this.scene.backgroundIntensity = 0.72;
+      this.renderer.toneMappingExposure = 0.82;
+    }
+
+    if (optionalModels.runner) {
+      this.player.attachGltfModel(optionalModels.runner);
+    }
+    if (optionalModels.train) {
+      this.track.attachTrainGltfModel(optionalModels.train);
+    }
+    if (optionalModels.car) {
+      this.city.attachCarGltfModel(optionalModels.car);
+    }
   }
 
   private setupLights(): THREE.DirectionalLight {
@@ -572,6 +631,7 @@ export class Engine {
   };
 
   public destroy(): void {
+    this.isDestroyed = true;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -583,6 +643,13 @@ export class Engine {
     this.hud.destroy();
     this.particles.dispose();
     this.textures.dispose();
+    this.assets.dispose();
+    if (this.fallbackSky) {
+      this.scene.remove(this.fallbackSky);
+      this.fallbackSky.geometry.dispose();
+      this.fallbackSky.material.dispose();
+      this.fallbackSky = null;
+    }
     this.envRenderTarget?.dispose();
     this.composer.dispose();
     this.renderer.dispose();

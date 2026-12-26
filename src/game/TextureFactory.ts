@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 
 export interface PbrTextureSet {
-  map: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  emissiveMap?: THREE.CanvasTexture;
+  map: THREE.Texture;
+  normalMap: THREE.Texture;
+  roughnessMap: THREE.Texture;
+  emissiveMap?: THREE.Texture;
 }
 
 export interface BillboardTextureSet {
@@ -90,10 +90,14 @@ function createCanvas(width: number, height: number): {
   return { canvas, ctx };
 }
 
+export type PhotoPbrName = 'asphalt' | 'concrete' | 'metal' | 'brick';
+
 export class TextureFactory {
   public readonly maxAnisotropy: number;
 
-  private readonly trackedTextures: THREE.CanvasTexture[] = [];
+  private readonly imageLoader = new THREE.TextureLoader();
+  private readonly trackedTextures: THREE.Texture[] = [];
+  private readonly photoPbrCache = new Map<string, PbrTextureSet>();
   private viaductConcrete?: PbrTextureSet;
   private trainSide?: PbrTextureSet;
   private trainFront?: PbrTextureSet;
@@ -117,6 +121,64 @@ export class TextureFactory {
   public static fromRenderer(renderer: THREE.WebGLRenderer): TextureFactory {
     const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 16);
     return new TextureFactory(maxAniso);
+  }
+
+  private loadPhotoTexture(
+    url: string,
+    isColor: boolean,
+    repeatX: number,
+    repeatY: number
+  ): THREE.Texture {
+    const tex = this.imageLoader.load(url);
+    tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    tex.anisotropy = this.maxAnisotropy;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.needsUpdate = true;
+    this.trackedTextures.push(tex);
+    return tex;
+  }
+
+  /**
+   * Loads a real CC0 photographic PBR set (diff + nor + rough) from
+   * ./assets/textures/<name>/ using relative URLs compatible with Vite & Capacitor WebView.
+   */
+  public getPhotoPbrSet(
+    name: PhotoPbrName,
+    repeatX = 1,
+    repeatY = 1
+  ): PbrTextureSet {
+    const cacheKey = `${name}_${repeatX}_${repeatY}`;
+    const cached = this.photoPbrCache.get(cacheKey);
+    if (cached) return cached;
+
+    const base = `./assets/textures/${name}`;
+    const set: PbrTextureSet = {
+      map: this.loadPhotoTexture(`${base}/diff.jpg`, true, repeatX, repeatY),
+      normalMap: this.loadPhotoTexture(`${base}/nor.jpg`, false, repeatX, repeatY),
+      roughnessMap: this.loadPhotoTexture(`${base}/rough.jpg`, false, repeatX, repeatY)
+    };
+    this.photoPbrCache.set(cacheKey, set);
+    return set;
+  }
+
+  public getRealAsphaltPbr(repeatX = 3, repeatY = 5): PbrTextureSet {
+    return this.getPhotoPbrSet('asphalt', repeatX, repeatY);
+  }
+
+  public getRealConcretePbr(repeatX = 2, repeatY = 6): PbrTextureSet {
+    return this.getPhotoPbrSet('concrete', repeatX, repeatY);
+  }
+
+  public getRealMetalPbr(repeatX = 2, repeatY = 2): PbrTextureSet {
+    return this.getPhotoPbrSet('metal', repeatX, repeatY);
+  }
+
+  public getRealBrickPbr(repeatX = 3, repeatY = 6): PbrTextureSet {
+    return this.getPhotoPbrSet('brick', repeatX, repeatY);
   }
 
   private registerTexture(
@@ -2714,6 +2776,7 @@ export class TextureFactory {
       tex.dispose();
     }
     this.trackedTextures.length = 0;
+    this.photoPbrCache.clear();
     this.viaductConcrete = undefined;
     this.trainSide = undefined;
     this.trainFront = undefined;
