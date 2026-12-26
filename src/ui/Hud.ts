@@ -54,6 +54,7 @@ export interface HudCallbacks {
   onPause: () => void;
   onResume: () => void;
   onRestart: () => void;
+  onMainMenu?: () => void;
   onToggleMute: () => void;
   onSelectCharacter?: (id: KakaCharacterId) => void;
 }
@@ -922,6 +923,15 @@ const ULTRA_HUD_CSS = `
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
 }
 
+.hud-btn-menu {
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: clamp(12.5px, 3.4vw, 14px);
+  line-height: 1.2;
+  letter-spacing: 0.03em;
+  pointer-events: auto;
+}
+
 @keyframes hudSpeedJitter {
   0% {
     transform: translate3d(0, 0, 0) scaleX(1);
@@ -1332,6 +1342,7 @@ export class Hud {
         <div class="hud-actions">
           <button id="hud-resume-btn" type="button" class="hud-btn hud-btn-primary">Continuar</button>
           <button id="hud-pause-restart-btn" type="button" class="hud-btn hud-btn-secondary">Reiniciar</button>
+          <button id="hud-pause-menu-btn" type="button" class="hud-btn hud-btn-secondary hud-btn-menu">Menú principal / Cambiar personaje</button>
         </div>
       </div>
     `;
@@ -1342,6 +1353,10 @@ export class Hud {
     this.pauseModal.querySelector('#hud-pause-restart-btn')!.addEventListener('click', (e) => {
       e.stopPropagation();
       callbacks.onRestart();
+    });
+    this.pauseModal.querySelector('#hud-pause-menu-btn')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onMainMenu?.();
     });
 
     // Game Over modal with giant WASHED 💀 impact header + active runner callout
@@ -1371,6 +1386,7 @@ export class Hud {
         </div>
         <div class="hud-actions">
           <button id="hud-retry-btn" type="button" class="hud-btn hud-btn-primary">Jugar de nuevo</button>
+          <button id="hud-go-menu-btn" type="button" class="hud-btn hud-btn-secondary hud-btn-menu">Menú principal / Cambiar personaje</button>
         </div>
       </div>
     `;
@@ -1383,6 +1399,10 @@ export class Hud {
     this.gameOverModal.querySelector('#hud-retry-btn')!.addEventListener('click', (e) => {
       e.stopPropagation();
       callbacks.onRestart();
+    });
+    this.gameOverModal.querySelector('#hud-go-menu-btn')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onMainMenu?.();
     });
 
     container.append(

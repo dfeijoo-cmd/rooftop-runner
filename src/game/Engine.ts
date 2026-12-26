@@ -216,6 +216,7 @@ export class Engine {
       onPause: () => this.pause(),
       onResume: () => this.resume(),
       onRestart: () => this.restart(),
+      onMainMenu: () => this.returnToMenu(),
       onToggleMute: () => {
         const muted = this.audio.toggleMute();
         this.hud.setMuted(muted);
@@ -946,6 +947,68 @@ export class Engine {
     this.hud.setState('PLAYING');
     this.initRunGameplayState();
     this.audio.startMusic();
+  }
+
+  public returnToMenu(): void {
+    this.audio.stopMusic();
+    this.audio.resetStreak();
+
+    this.track.reset();
+    this.city.reset();
+    this.player.reset();
+    this.coins.reset();
+    this.particles.reset();
+    this.coins.syncSpawns(this.track.getSafeCoinSpawns(), 0);
+
+    this.speed = INITIAL_SPEED;
+    this.distance = 0;
+    this.runCoins = 0;
+    this.cameraShake = 0;
+    this.cameraRoll = 0;
+    this.prevPlayerX = 0;
+
+    this.magnetTimer = 0;
+    this.shieldActive = false;
+    this.superJumpTimer = 0;
+    this.jetpackTimer = 0;
+    this.jetpackSpawnCooldown = 0;
+    this.postSaveGraceTimer = 0;
+    this.feverCharge = 0;
+    this.feverTimer = 0;
+    this.hitStopTimer = 0;
+    this.footTrailCooldown = 0;
+    this.nextMilestoneMeters = 100;
+    this.lastAnnouncedBiome = 'avenue';
+    this.currentMusicIntensity = 'normal';
+    this.audio.setMusicIntensity('normal');
+
+    this.comboCount = 0;
+    this.comboTimer = 0;
+    this.lastComboTier = 1;
+    this.coinsSinceCallout = 0;
+    this.dodgePrevLane = 0;
+    this.dodgeLaneWindow = 0;
+    this.dodgeJumpWindow = 0;
+    this.dodgeSlideWindow = 0;
+    this.nearMissCooldown = 0;
+
+    this.camera.position.set(0, 3.35, 5.8);
+    this.camera.fov = BASE_FOV;
+    this.camera.updateProjectionMatrix();
+    this.camera.lookAt(0, 2.65, -28);
+    this.updateSunShadowFrustum();
+
+    this.hud.updateScore(0, 0);
+    this.hud.updateFever(0, false);
+    this.hud.updateCombo(1, 0, 0);
+    this.hud.updateSpeedLines(0, 'normal');
+    this.syncPowerUpHud();
+    this.hud.setRecords(this.bestMeters, this.totalCoins);
+    this.hud.clearToasts();
+
+    this.state = 'READY';
+    this.lastTime = performance.now();
+    this.hud.setState('READY');
   }
 
   private triggerGameOver(): void {
