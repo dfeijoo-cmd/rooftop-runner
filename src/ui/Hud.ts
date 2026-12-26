@@ -8,6 +8,7 @@ export interface HudCallbacks {
   onPause: () => void;
   onResume: () => void;
   onRestart: () => void;
+  onToggleMute: () => void;
 }
 
 export interface PersistedRecords {
@@ -15,12 +16,27 @@ export interface PersistedRecords {
   totalCoins: number;
 }
 
+const ICON_SOUND_ON =
+  '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" fill-opacity="0.18"/>' +
+  '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>' +
+  '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>' +
+  '</svg>';
+
+const ICON_SOUND_OFF =
+  '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" fill-opacity="0.12"/>' +
+  '<line x1="23" y1="9" x2="17" y2="15"/>' +
+  '<line x1="17" y1="9" x2="23" y2="15"/>' +
+  '</svg>';
+
 export class Hud {
   private readonly root: HTMLDivElement;
   private readonly topbar: HTMLDivElement;
   private readonly distanceEl: HTMLSpanElement;
   private readonly coinsEl: HTMLSpanElement;
   private readonly pauseBtn: HTMLButtonElement;
+  private readonly muteBtn: HTMLButtonElement;
 
   private readonly startModal: HTMLDivElement;
   private readonly startBestEl: HTMLElement;
@@ -39,7 +55,7 @@ export class Hud {
     this.root = document.createElement('div');
     this.root.className = 'hud-root';
 
-    // Top bar (left: pause + distance, right: coins counter)
+    // Top bar (left: pause + mute + distance, right: coins counter)
     this.topbar = document.createElement('div');
     this.topbar.className = 'hud-topbar hidden';
 
@@ -57,6 +73,16 @@ export class Hud {
       callbacks.onPause();
     });
 
+    this.muteBtn = document.createElement('button');
+    this.muteBtn.id = 'hud-mute-btn';
+    this.muteBtn.type = 'button';
+    this.muteBtn.className = 'hud-btn-icon';
+    this.muteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onToggleMute();
+    });
+    this.setMuted(false);
+
     const distancePill = document.createElement('div');
     distancePill.className = 'hud-pill';
     this.distanceEl = document.createElement('span');
@@ -67,7 +93,7 @@ export class Hud {
     distanceUnit.textContent = 'm';
     distancePill.append(this.distanceEl, distanceUnit);
 
-    leftGroup.append(this.pauseBtn, distancePill);
+    leftGroup.append(this.pauseBtn, this.muteBtn, distancePill);
 
     const coinsPill = document.createElement('div');
     coinsPill.className = 'hud-pill';
@@ -112,6 +138,7 @@ export class Hud {
     this.pauseModal.className = 'hud-modal-backdrop hidden';
     this.pauseModal.innerHTML = `
       <div class="hud-card" role="dialog" aria-modal="true" aria-label="Pausa">
+        <p class="hud-subtitle" style="margin-bottom: 6px; font-size: 11px; letter-spacing: 0.1em;">Rooftop Surfers Kaka's edition</p>
         <h2 class="hud-modal-title">En pausa</h2>
         <div class="hud-actions">
           <button id="hud-resume-btn" type="button" class="hud-btn hud-btn-primary">Continuar</button>
@@ -133,6 +160,7 @@ export class Hud {
     this.gameOverModal.className = 'hud-modal-backdrop hidden';
     this.gameOverModal.innerHTML = `
       <div class="hud-card" role="dialog" aria-modal="true" aria-label="Fin de la partida">
+        <p class="hud-subtitle" style="margin-bottom: 6px; font-size: 11px; letter-spacing: 0.1em;">Rooftop Surfers Kaka's edition</p>
         <h2 class="hud-modal-title">Fin de carrera</h2>
         <div id="hud-record-badge" class="hud-record-badge hidden">Nuevo récord</div>
         <div class="hud-stats">
@@ -193,6 +221,12 @@ export class Hud {
     this.startTotalCoinsEl.textContent = String(totalCoins);
     this.goBestEl.textContent = `${bestMeters} m`;
     this.goTotalCoinsEl.textContent = String(totalCoins);
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muteBtn.innerHTML = muted ? ICON_SOUND_OFF : ICON_SOUND_ON;
+    this.muteBtn.setAttribute('aria-label', muted ? 'Activar sonido' : 'Silenciar sonido');
+    this.muteBtn.setAttribute('aria-pressed', String(muted));
   }
 
   public updateScore(meters: number, coins: number): void {

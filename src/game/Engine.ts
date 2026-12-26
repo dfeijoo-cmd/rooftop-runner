@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { StatusBar } from '@capacitor/status-bar';
+import { AudioManager } from './AudioManager';
 import { CityScenery } from './CityScenery';
 import { CoinManager } from './CoinManager';
+import { HapticsManager } from './HapticsManager';
 import { InputController } from './InputController';
 import { Player } from './Player';
 import { TrackManager } from './TrackManager';
@@ -21,6 +24,8 @@ export class Engine {
   private readonly coins: CoinManager;
   private readonly hud: Hud;
   private readonly input: InputController;
+  private readonly audio: AudioManager;
+  private readonly haptics: HapticsManager;
 
   private readonly playerCenter = new THREE.Vector3();
   private state: GameState = 'READY';
@@ -35,6 +40,15 @@ export class Engine {
   private cameraShake = 0;
 
   constructor(canvas: HTMLCanvasElement, uiContainer: HTMLElement) {
+    this.audio = new AudioManager();
+    this.haptics = new HapticsManager();
+
+    try {
+      void StatusBar.hide().catch(() => {});
+    } catch {
+      // Ignore on web or when StatusBar plugin is unavailable
+    }
+
     // Renderer tuned for 60 FPS mobile WebGL
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -71,6 +85,8 @@ export class Engine {
     this.coins = new CoinManager(() => {
       if (this.state !== 'PLAYING') return;
       this.runCoins += 1;
+      this.audio.playCoin();
+      this.haptics.light();
       this.hud.updateScore(this.distance, this.runCoins);
     });
 
@@ -92,24 +108,53 @@ export class Engine {
       onStart: () => this.start(),
       onPause: () => this.pause(),
       onResume: () => this.resume(),
-      onRestart: () => this.restart()
+      onRestart: () => this.restart(),
+      onToggleMute: () => {
+        const muted = this.audio.toggleMute();
+        this.hud.setMuted(muted);
+      }
     });
+    this.hud.setMuted(this.audio.isMuted());
     this.hud.setRecords(this.bestMeters, this.totalCoins);
     this.hud.setState('READY');
 
     // Touch swipe & keyboard input
     this.input = new InputController(canvas, {
       onLeft: () => {
-        if (this.state === 'PLAYING') this.player.moveLeft();
+        if (this.state !== 'PLAYING') return;
+        const prevLane = this.player.lane;
+        this.player.moveLeft();
+        if (this.player.lane !== prevLane) {
+          this.audio.playLaneChange();
+          this.haptics.light();
+        }
       },
       onRight: () => {
-        if (this.state === 'PLAYING') this.player.moveRight();
+        if (this.state !== 'PLAYING') return;
+        const prevLane = this.player.lane;
+        this.player.moveRight();
+        if (this.player.lane !== prevLane) {
+          this.audio.playLaneChange();
+          this.haptics.light();
+        }
       },
       onJump: () => {
-        if (this.state === 'PLAYING') this.player.jump();
+        if (this.state !== 'PLAYING') return;
+        const wasGrounded = this.player.isGrounded;
+        this.player.jump();
+        if (wasGrounded && !this.player.isGrounded) {
+          this.audio.playJump();
+          this.haptics.medium();
+        }
       },
       onSlide: () => {
-        if (this.state === 'PLAYING') this.player.slide();
+        if (this.state !== 'PLAYING') return;
+        const wasSliding = this.player.isSliding;
+        const wasGrounded = this.player.isGrounded;
+        this.player.slide();
+        if (!wasGrounded || (this.player.isSliding && !wasSliding)) {
+          this.audio.playSlide();
+        }
       },
       onPause: () => {
         if (this.state === 'PLAYING') this.pause();
@@ -182,6 +227,8 @@ export class Engine {
 
   public start(): void {
     if (this.state === 'READY') {
+      this.audio.unlock();
+      this.audio.resetStreak();
       this.state = 'PLAYING';
       this.speed = INITIAL_SPEED;
       this.distance = 0;
@@ -206,6 +253,8 @@ export class Engine {
   }
 
   public restart(): void {
+    this.audio.unlock();
+    this.audio.resetStreak();
     this.track.reset();
     this.city.reset();
     this.player.reset();
@@ -230,6 +279,9 @@ export class Engine {
   private triggerGameOver(): void {
     this.state = 'GAME_OVER';
     this.cameraShake = 0.55;
+    this.audio.resetStreak();
+    this.audio.playCrash();
+    this.haptics.error();
 
     const finalMeters = Math.floor(this.distance);
     const isNewBest = finalMeters > this.bestMeters;
@@ -346,6 +398,7 @@ export class Engine {
     window.removeEventListener('resize', this.handleResize);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.input.destroy();
+    this.audio.destroy();
     this.hud.destroy();
     this.renderer.dispose();
   }
