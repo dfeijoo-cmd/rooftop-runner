@@ -503,6 +503,7 @@ export class Engine {
       this.addFeverCharge(0.32, burstPos);
     } else if (type && type !== 'coin') {
       this.audio.playCoin();
+      this.audio.playSpecialCollect(type);
       this.haptics.medium();
       const itemTag =
         type === 'pizza'
@@ -884,6 +885,7 @@ export class Engine {
   public start(): void {
     if (this.state === 'READY') {
       this.audio.unlock();
+      this.audio.preloadCustomAudio();
       this.audio.resetStreak();
       this.state = 'PLAYING';
       this.speed = INITIAL_SPEED;

@@ -1,9 +1,39 @@
 export const STORAGE_MUTED_KEY = 'rooftop_runner_muted';
 export type MusicIntensity = 'menu' | 'normal' | 'fever';
+export type SpecialCollectSoundType = 'pizza' | 'burger' | 'football' | 'volleyball';
 
 const COIN_STREAK_WINDOW_MS = 1150;
 const COIN_MAX_STREAK = 10;
 const SEMITONE_STEPS = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 19];
+
+const CUSTOM_AUDIO_BASE_PATH = './assets/audio';
+const CUSTOM_SFX_GAIN = 0.95;
+const CUSTOM_SFX_COOLDOWN_MS = 250;
+const CUSTOM_MUSIC_NORMAL_RATE = 1.0;
+const CUSTOM_MUSIC_FEVER_RATE = 1.07;
+
+const CUSTOM_AUDIO_FILES = {
+  jump: 'jump.mp3',
+  roll: 'roll.mp3',
+  crash: 'crash.mp3',
+  pizza: 'pizza.mp3',
+  burger: 'burger.mp3',
+  barca: 'barca.mp3',
+  voley: 'voley.mp3',
+  fever: 'fever.mp3',
+  jackpot: 'jackpot.mp3',
+  nearmiss: 'nearmiss.mp3',
+  music: 'music.mp3'
+} as const;
+
+type CustomAudioSlot = keyof typeof CUSTOM_AUDIO_FILES;
+
+const SPECIAL_COLLECT_SLOT_MAP: Record<SpecialCollectSoundType, CustomAudioSlot> = {
+  pizza: 'pizza',
+  burger: 'burger',
+  football: 'barca',
+  volleyball: 'voley'
+};
 
 const MUSIC_SCHEDULER_INTERVAL_MS = 50;
 const MUSIC_LOOKAHEAD_SEC = 0.14;
@@ -32,6 +62,12 @@ export class AudioManager {
   private coinStreak = 0;
   private lastCoinAt = 0;
   private destroyed = false;
+
+  // Plug-and-play custom MP3 audio cache (loaded once from ./assets/audio/)
+  private readonly customBuffers = new Map<CustomAudioSlot, AudioBuffer>();
+  private readonly customSlotLastPlayedAt = new Map<CustomAudioSlot, number>();
+  private customAudioPreloadStarted = false;
+  private customMusicSource: AudioBufferSourceNode | null = null;
 
   // Procedural synthwave background music engine state
   private musicMasterGain: GainNode | null = null;
@@ -134,6 +170,12 @@ export class AudioManager {
     return 3400;
   }
 
+  private getTargetCustomMusicPlaybackRate(): number {
+    return this.musicIntensity === 'fever'
+      ? CUSTOM_MUSIC_FEVER_RATE
+      : CUSTOM_MUSIC_NORMAL_RATE;
+  }
+
   private applyMusicMixParameters(): void {
     const ctx = this.ctx;
     if (!ctx || !this.musicMasterGain || !this.musicMasterFilter) return;
@@ -144,9 +186,151 @@ export class AudioManager {
 
       this.musicMasterFilter.frequency.cancelScheduledValues(now);
       this.musicMasterFilter.frequency.setTargetAtTime(this.getTargetMusicCutoff(), now, 0.12);
+
+      if (this.customMusicSource) {
+        this.customMusicSource.playbackRate.cancelScheduledValues(now);
+        this.customMusicSource.playbackRate.setTargetAtTime(
+          this.getTargetCustomMusicPlaybackRate(),
+          now,
+          0.08
+        );
+      }
     } catch {
       // Ignore AudioParam errors
     }
+  }
+
+  public preloadCustomAudio(): void {
+    if (this.destroyed || this.customAudioPreloadStarted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state === 'closed') return;
+    this.customAudioPreloadStarted = true;
+
+    const entries = Object.entries(CUSTOM_AUDIO_FILES) as Array<[CustomAudioSlot, string]>;
+    for (const [slot, fileName] of entries) {
+      void this.loadCustomAudioSlot(ctx, slot, fileName);
+    }
+  }
+
+  private async loadCustomAudioSlot(
+    ctx: AudioContext,
+    slot: CustomAudioSlot,
+    fileName: string
+  ): Promise<void> {
+    try {
+      const res = await fetch(`${CUSTOM_AUDIO_BASE_PATH}/${fileName}`);
+      if (!res.ok) return;
+      const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+      if (contentType.includes('text/html')) return;
+
+      const data = await res.arrayBuffer();
+      if (data.byteLength === 0 || this.destroyed || this.ctx !== ctx) {
+        return;
+      }
+
+      const decoded = await ctx.decodeAudioData(data);
+      if (this.destroyed || this.ctx !== ctx) return;
+
+      this.customBuffers.set(slot, decoded);
+
+      // If custom music finishes decoding after playback began, switch cleanly from synthwave
+      if (
+        slot === 'music' &&
+        this.musicPlaying &&
+        !this.muted &&
+        !document.hidden &&
+        !this.customMusicSource
+      ) {
+        this.ensureMusicBus(ctx);
+        this.applyMusicMixParameters();
+        this.startMusicPlayback(ctx);
+      }
+    } catch {
+      // Missing or unsupported custom audio files fall back silently to synthesized audio
+    }
+  }
+
+  private playCustomSfx(slot: CustomAudioSlot, ctx: AudioContext): boolean {
+    const buffer = this.customBuffers.get(slot);
+    if (!buffer) return false;
+
+    const nowMs = performance.now();
+    const lastPlayed = this.customSlotLastPlayedAt.get(slot) ?? -Infinity;
+    if (nowMs - lastPlayed < CUSTOM_SFX_COOLDOWN_MS) {
+      return true;
+    }
+
+    try {
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      source.buffer = buffer;
+      gain.gain.setValueAtTime(CUSTOM_SFX_GAIN, ctx.currentTime);
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      source.start(ctx.currentTime);
+      this.customSlotLastPlayedAt.set(slot, nowMs);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private stopCustomMusicSource(): void {
+    const source = this.customMusicSource;
+    if (!source) return;
+    this.customMusicSource = null;
+    try {
+      source.onended = null;
+      source.stop();
+    } catch {
+      // Ignore if already stopped
+    }
+    try {
+      source.disconnect();
+    } catch {
+      // Ignore disconnect errors
+    }
+  }
+
+  private startCustomMusicSource(ctx: AudioContext, buffer: AudioBuffer): void {
+    if (this.customMusicSource || !this.musicPlaying || this.muted || document.hidden || this.destroyed) {
+      return;
+    }
+    const bus = this.ensureMusicBus(ctx);
+    if (!bus) return;
+    try {
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.playbackRate.setValueAtTime(this.getTargetCustomMusicPlaybackRate(), ctx.currentTime);
+      source.connect(bus.gain);
+      source.onended = () => {
+        if (this.customMusicSource === source) {
+          this.customMusicSource = null;
+        }
+        try {
+          source.disconnect();
+        } catch {
+          // Ignore disconnect errors
+        }
+      };
+      source.start(0);
+      this.customMusicSource = source;
+    } catch {
+      this.customMusicSource = null;
+    }
+  }
+
+  private startMusicPlayback(ctx: AudioContext): void {
+    if (!this.musicPlaying || this.muted || document.hidden || this.destroyed) return;
+    const customMusicBuffer = this.customBuffers.get('music');
+    if (customMusicBuffer) {
+      this.clearMusicScheduler();
+      this.startCustomMusicSource(ctx, customMusicBuffer);
+      return;
+    }
+    this.stopCustomMusicSource();
+    this.startMusicScheduler(ctx);
   }
 
   private clearMusicScheduler(): void {
@@ -420,6 +604,7 @@ export class AudioManager {
     this.musicPlaying = true;
     if (this.muted || document.hidden) {
       this.clearMusicScheduler();
+      this.stopCustomMusicSource();
       return;
     }
 
@@ -430,9 +615,10 @@ export class AudioManager {
         void ctx.resume().catch(() => {});
       }
       this.unlocked = true;
+      this.preloadCustomAudio();
       this.ensureMusicBus(ctx);
       this.applyMusicMixParameters();
-      this.startMusicScheduler(ctx);
+      this.startMusicPlayback(ctx);
     } catch {
       // Ignore Web Audio errors
     }
@@ -441,6 +627,7 @@ export class AudioManager {
   public stopMusic(): void {
     this.musicPlaying = false;
     this.clearMusicScheduler();
+    this.stopCustomMusicSource();
     this.musicStep = 0;
 
     const ctx = this.ctx;
@@ -487,6 +674,7 @@ export class AudioManager {
     const ctx = this.ctx;
     if (document.hidden) {
       this.clearMusicScheduler();
+      this.stopCustomMusicSource();
       if (ctx && this.musicMasterGain) {
         try {
           const now = ctx.currentTime;
@@ -513,7 +701,7 @@ export class AudioManager {
       }
       if (!this.muted && this.musicPlaying) {
         this.applyMusicMixParameters();
-        this.startMusicScheduler(ctx);
+        this.startMusicPlayback(ctx);
       }
     } catch {
       // Ignore AudioContext state errors
@@ -529,10 +717,11 @@ export class AudioManager {
         void ctx.resume().catch(() => {});
       }
       this.unlocked = true;
+      this.preloadCustomAudio();
       if (!this.muted && this.musicPlaying && !document.hidden) {
         this.ensureMusicBus(ctx);
         this.applyMusicMixParameters();
-        this.startMusicScheduler(ctx);
+        this.startMusicPlayback(ctx);
       }
     } catch {
       // Never throw if AudioContext is blocked
@@ -549,6 +738,7 @@ export class AudioManager {
 
     if (muted) {
       this.clearMusicScheduler();
+      this.stopCustomMusicSource();
     }
 
     const ctx = this.ctx;
@@ -570,7 +760,7 @@ export class AudioManager {
         if (this.musicPlaying) {
           this.ensureMusicBus(ctx);
           this.applyMusicMixParameters();
-          this.startMusicScheduler(ctx);
+          this.startMusicPlayback(ctx);
         }
       }
     } catch {
@@ -610,6 +800,7 @@ export class AudioManager {
   public playJump(): void {
     const ctx = this.prepareContext();
     if (!ctx) return;
+    if (this.playCustomSfx('jump', ctx)) return;
     try {
       const now = ctx.currentTime;
 
@@ -643,6 +834,7 @@ export class AudioManager {
   public playSlide(): void {
     const ctx = this.prepareContext();
     if (!ctx) return;
+    if (this.playCustomSfx('roll', ctx)) return;
     try {
       const now = ctx.currentTime;
 
@@ -788,9 +980,17 @@ export class AudioManager {
     }
   }
 
+  public playSpecialCollect(type: SpecialCollectSoundType): void {
+    const ctx = this.prepareContext();
+    if (!ctx) return;
+    const slot = SPECIAL_COLLECT_SLOT_MAP[type];
+    this.playCustomSfx(slot, ctx);
+  }
+
   public playCrash(): void {
     const ctx = this.prepareContext();
     if (!ctx) return;
+    if (this.playCustomSfx('crash', ctx)) return;
     try {
       const now = ctx.currentTime;
 
@@ -916,6 +1116,7 @@ export class AudioManager {
   public playNearMiss(): void {
     const ctx = this.prepareContext();
     if (!ctx) return;
+    if (this.playCustomSfx('nearmiss', ctx)) return;
     try {
       const now = ctx.currentTime;
 
@@ -968,6 +1169,7 @@ export class AudioManager {
   public playFeverStart(): void {
     const ctx = this.prepareContext();
     if (!ctx) return;
+    if (this.playCustomSfx('fever', ctx)) return;
     try {
       const now = ctx.currentTime;
       const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 - E5 - G5 - C6 ascending fanfare
@@ -1013,6 +1215,7 @@ export class AudioManager {
   public playJackpot(): void {
     const ctx = this.prepareContext();
     if (!ctx) return;
+    if (this.playCustomSfx('jackpot', ctx)) return;
     try {
       const now = ctx.currentTime;
       // Fast cascading golden prize arpeggio (G5 -> B5 -> D6 -> G6 -> B6 -> D7)
@@ -1081,5 +1284,7 @@ export class AudioManager {
       this.ctx = null;
     }
     this.noiseBuffer = null;
+    this.customBuffers.clear();
+    this.customSlotLastPlayedAt.clear();
   }
 }
