@@ -205,9 +205,6 @@ export class Engine {
     // Sync initial safe coin spawns so coins glint immediately behind title screen
     this.coins.syncSpawns(this.track.getSafeCoinSpawns(), 0);
 
-    // Load photographic CC0 HDRI (sky.hdr) & any optional offline GLB models during READY
-    void this.loadRealAssetsAsync();
-
     // HUD & persistent records
     const records = Hud.loadRecords();
     this.bestMeters = records.bestMeters;
@@ -235,6 +232,9 @@ export class Engine {
     this.hud.setMuted(this.audio.isMuted());
     this.hud.setRecords(this.bestMeters, this.totalCoins);
     this.hud.setState('READY');
+
+    // Load Mixamo FBX runner, photographic HDRI (sky.hdr) & optional offline GLB models
+    void this.loadRealAssetsAsync();
 
     // Touch swipe & keyboard input
     this.input = new InputController(canvas, {
@@ -724,20 +724,15 @@ export class Engine {
   }
 
   /**
-   * Loads the offline CC0 photographic HDRI (./assets/env/sky.hdr) via RGBELoader
-   * + PMREMGenerator, the Mixamo FBX mocap runner bundle, and checks for optional
-   * offline GLB models (runner/train/car) without blocking initial render or breaking fallbacks.
+   * Loads the Mixamo FBX mocap runner bundle immediately (independent from HDRI/GLB),
+   * the offline CC0 photographic HDRI (./assets/env/sky.hdr), and optional offline GLB
+   * models (runner/train/car), updating the READY screen diagnostic footer with exact status.
    */
   private async loadRealAssetsAsync(): Promise<void> {
-    const [hdrTexture, mixamoRunner, optionalModels] = await Promise.all([
-      this.assets.loadHdrEnvironment(DEFAULT_SKY_HDR_PATH),
-      this.assets.loadMixamoRunner(),
-      this.assets.loadOptionalModels()
-    ]);
+    this.hud.setModelStatus('Modelo: Cargando Mixamo FBX...', 'loading');
 
-    if (this.isDestroyed) return;
-
-    if (hdrTexture) {
+    const hdrPromise = this.assets.loadHdrEnvironment(DEFAULT_SKY_HDR_PATH).then((hdrTexture) => {
+      if (this.isDestroyed || !hdrTexture) return;
       const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
       pmremGenerator.compileEquirectangularShader();
 
@@ -761,11 +756,47 @@ export class Engine {
       this.scene.backgroundBlurriness = 0.04;
       this.scene.backgroundIntensity = 0.72;
       this.renderer.toneMappingExposure = 0.82;
+    });
+
+    const optionalModelsPromise = this.assets.loadOptionalModels();
+
+    let fbxAttached = false;
+    let fbxFallbackReason = 'FBX no disponible';
+
+    try {
+      const mixamoResult = await this.assets.loadMixamoRunner();
+      if (this.isDestroyed) return;
+
+      if (mixamoResult.model && !mixamoResult.error) {
+        fbxAttached = this.player.attachFbxRunner({
+          model: mixamoResult.model,
+          clips: mixamoResult.clips,
+          meshCount: mixamoResult.meshCount,
+          boneCount: mixamoResult.boneCount
+        });
+        if (fbxAttached) {
+          this.hud.setModelStatus('Modelo: Mixamo 3D OK', 'ok');
+        } else {
+          fbxFallbackReason = 'FBX sin malla';
+          this.hud.setModelStatus(`Modelo: Fallback (${fbxFallbackReason})`, 'fallback');
+        }
+      } else {
+        fbxFallbackReason = mixamoResult.error ?? 'error al cargar FBX';
+        this.hud.setModelStatus(`Modelo: Fallback (${fbxFallbackReason})`, 'fallback');
+      }
+    } catch (err) {
+      if (this.isDestroyed) return;
+      fbxFallbackReason = err instanceof Error ? err.message.slice(0, 60) : 'error inesperado';
+      console.warn('[Engine] Mixamo FBX load failed:', err);
+      this.hud.setModelStatus(`Modelo: Fallback (${fbxFallbackReason})`, 'fallback');
     }
 
-    const fbxAttached = mixamoRunner ? this.player.attachFbxRunner(mixamoRunner) : false;
+    const optionalModels = await optionalModelsPromise;
+    if (this.isDestroyed) return;
+
     if (!fbxAttached && optionalModels.runner) {
       this.player.attachGltfModel(optionalModels.runner);
+      this.hud.setModelStatus('Modelo: GLB OK (fallback FBX)', 'ok');
     }
     if (optionalModels.train) {
       this.track.attachTrainGltfModel(optionalModels.train);
@@ -773,6 +804,8 @@ export class Engine {
     if (optionalModels.car) {
       this.city.attachCarGltfModel(optionalModels.car);
     }
+
+    await hdrPromise;
   }
 
   private setupLights(): THREE.DirectionalLight {

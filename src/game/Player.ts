@@ -280,48 +280,100 @@ function sanitizeMixamoClip(
   return clip;
 }
 
-function convertFbxMaterialToPbr(material: THREE.Material): THREE.Material {
-  const asAny = material as THREE.MeshPhongMaterial & THREE.MeshStandardMaterial;
+function sanitizeFbxTexture(
+  tex: THREE.Texture | null | undefined,
+  isColorMap: boolean,
+  onBroken: () => void
+): THREE.Texture | null {
+  if (!tex) return null;
+  // FBXLoader returns an empty placeholder Texture (image === undefined) for unsupported formats like TGA/TIFF
+  const img = tex.image as (HTMLImageElement | { src?: string } | undefined);
+  if (!img) {
+    return null;
+  }
+  if (isColorMap) {
+    tex.colorSpace = THREE.SRGBColorSpace;
+  }
+  tex.needsUpdate = true;
 
-  if (material instanceof THREE.MeshPhongMaterial || material instanceof THREE.MeshLambertMaterial) {
-    const map = asAny.map ?? null;
-    if (map) {
-      map.colorSpace = THREE.SRGBColorSpace;
-      map.needsUpdate = true;
+  if (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement) {
+    if (img.complete && img.naturalWidth === 0) {
+      return null;
     }
-    const normalMap = material instanceof THREE.MeshPhongMaterial ? asAny.normalMap ?? null : null;
-    const pbr = new THREE.MeshStandardMaterial({
-      name: material.name,
-      color: asAny.color ? asAny.color.clone() : new THREE.Color(0xffffff),
-      map,
-      normalMap,
-      normalScale:
-        material instanceof THREE.MeshPhongMaterial && asAny.normalScale
-          ? asAny.normalScale.clone()
-          : new THREE.Vector2(1, 1),
+    img.addEventListener('error', onBroken, { once: true });
+  }
+  return tex;
+}
+
+function convertFbxMaterialToPbr(material: THREE.Material | null | undefined): THREE.Material {
+  if (!material) {
+    return new THREE.MeshStandardMaterial({
+      color: 0xd4dae2,
       roughness: 0.72,
       metalness: 0.05,
       envMapIntensity: 0.45,
-      transparent: material.transparent,
-      opacity: material.opacity,
-      alphaTest: material.alphaTest,
-      side: material.side
+      side: THREE.FrontSide,
+      transparent: false,
+      opacity: 1,
+      depthWrite: true
     });
+  }
+
+  const asAny = material as THREE.MeshPhongMaterial & THREE.MeshStandardMaterial;
+
+  if (
+    material instanceof THREE.MeshPhongMaterial ||
+    material instanceof THREE.MeshLambertMaterial ||
+    !(material instanceof THREE.MeshStandardMaterial)
+  ) {
+    const pbr = new THREE.MeshStandardMaterial({
+      name: material.name,
+      color: asAny.color ? asAny.color.clone() : new THREE.Color(0xffffff),
+      roughness: 0.72,
+      metalness: 0.05,
+      envMapIntensity: 0.45,
+      transparent: false,
+      opacity: 1,
+      depthWrite: true,
+      side: THREE.FrontSide
+    });
+    pbr.visible = true;
+
+    const map = sanitizeFbxTexture(asAny.map, true, () => {
+      pbr.map = null;
+      pbr.needsUpdate = true;
+    });
+    const normalMap = sanitizeFbxTexture(asAny.normalMap, false, () => {
+      pbr.normalMap = null;
+      pbr.needsUpdate = true;
+    });
+    pbr.map = map;
+    pbr.normalMap = normalMap;
+    if (normalMap && asAny.normalScale) {
+      pbr.normalScale.copy(asAny.normalScale);
+    }
+    pbr.needsUpdate = true;
     material.dispose();
     return pbr;
   }
 
-  if (material instanceof THREE.MeshStandardMaterial) {
-    if (material.map) {
-      material.map.colorSpace = THREE.SRGBColorSpace;
-      material.map.needsUpdate = true;
-    }
-    material.roughness = 0.72;
-    material.metalness = 0.05;
-    material.envMapIntensity = 0.45;
+  material.map = sanitizeFbxTexture(material.map, true, () => {
+    material.map = null;
     material.needsUpdate = true;
-  }
-
+  });
+  material.normalMap = sanitizeFbxTexture(material.normalMap, false, () => {
+    material.normalMap = null;
+    material.needsUpdate = true;
+  });
+  material.roughness = 0.72;
+  material.metalness = 0.05;
+  material.envMapIntensity = 0.45;
+  material.transparent = false;
+  material.opacity = 1;
+  material.depthWrite = true;
+  material.side = THREE.FrontSide;
+  material.visible = true;
+  material.needsUpdate = true;
   return material;
 }
 
@@ -458,6 +510,7 @@ export class Player {
   private selectionPulse = 0;
 
   private readonly bodyRoot = new THREE.Group();
+  private readonly proceduralRoot = new THREE.Group();
   private readonly pelvisGroup = new THREE.Group();
   private readonly torso = new THREE.Group();
   private readonly head = new THREE.Group();
@@ -1204,7 +1257,8 @@ export class Player {
       this.superJumpRings.push(ring);
     }
 
-    this.bodyRoot.add(this.pelvisGroup);
+    this.proceduralRoot.add(this.pelvisGroup);
+    this.bodyRoot.add(this.proceduralRoot);
     enableShadows(this.bodyRoot);
     this.group.add(this.bodyRoot);
     this.group.add(this.shieldGroup);
@@ -1337,6 +1391,8 @@ export class Player {
     this.activeClipName = null;
     this.usingFbxRunner = false;
     this.rollClipDuration = SLIDE_DURATION;
+    this.proceduralRoot.visible = true;
+    this.pelvisGroup.visible = true;
   }
 
   /**
@@ -1357,26 +1413,32 @@ export class Player {
     this.clearExternalRunner();
 
     const model = data.model;
+    model.visible = true;
 
-    // c) Safe SkinnedMesh settings + d) Convert Phong/Lambert FBX materials to HDRI PBR
+    // Force visibility, disable frustum culling on SkinnedMeshes, enable shadows & sanitize FBX materials
     model.traverse((obj) => {
+      obj.visible = true;
       if ((obj as THREE.Mesh).isMesh || (obj as THREE.SkinnedMesh).isSkinnedMesh) {
         const mesh = obj as THREE.Mesh;
+        mesh.visible = true;
         mesh.frustumCulled = false;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
 
         if (Array.isArray(mesh.material)) {
           mesh.material = mesh.material.map((m) => convertFbxMaterialToPbr(m));
-        } else if (mesh.material) {
+        } else {
           mesh.material = convertFbxMaterialToPbr(mesh.material);
         }
       }
     });
 
-    // a) Auto-scale to exact 1.82 m height, b) orient facing -Z (back to chase camera), feet at y = 0
+    // Auto-scale to 1.82 m height (fallback 0.01 if height === 0 or NaN), face -Z, feet at y = 0
     const wrapper = new THREE.Group();
-    model.rotation.y = Math.PI;
+    wrapper.visible = true;
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, Math.PI, 0);
+    model.scale.set(1, 1, 1);
     wrapper.add(model);
     wrapper.updateMatrixWorld(true);
 
@@ -1385,21 +1447,31 @@ export class Player {
     const center = new THREE.Vector3();
     box.getSize(size);
 
-    if (size.y > 0.001) {
-      const targetHeight = 1.82;
-      const scale = targetHeight / size.y;
-      model.scale.multiplyScalar(scale);
-      wrapper.updateMatrixWorld(true);
+    const rawHeight = size.y;
+    const scale =
+      Number.isFinite(rawHeight) && rawHeight > 0.001
+        ? 1.82 / rawHeight
+        : 0.01;
+    model.scale.setScalar(scale);
+    wrapper.updateMatrixWorld(true);
 
-      box.setFromObject(model);
-      box.getCenter(center);
+    box.setFromObject(model);
+    box.getCenter(center);
+    if (
+      !box.isEmpty() &&
+      Number.isFinite(box.min.y) &&
+      Number.isFinite(center.x) &&
+      Number.isFinite(center.z)
+    ) {
       model.position.x -= center.x;
       model.position.z -= center.z;
       model.position.y -= box.min.y;
-      wrapper.updateMatrixWorld(true);
+    } else {
+      model.position.set(0, 0, 0);
     }
+    wrapper.updateMatrixWorld(true);
 
-    // f) Los Kaka's dorsal plate anchored to upper back bone (Spine2 / root fallback)
+    // Los Kaka's dorsal plate anchored to upper back bone (Spine2 / root fallback)
     const profile = this.getProfile();
     const dorsalTex = createDorsalPlateTexture(profile);
     const dorsalMat = new THREE.MeshStandardMaterial({
@@ -1447,15 +1519,17 @@ export class Player {
       wrapper.add(dorsalMesh);
     }
 
+    // Explicitly hide entire procedural rig tree and mount visible FBX runner
+    this.proceduralRoot.visible = false;
+    this.pelvisGroup.visible = false;
     this.dorsalPlate = dorsalMesh;
     this.dorsalPlateMat = dorsalMat;
     this.dorsalPlateTex = dorsalTex;
     this.fbxRoot = wrapper;
     this.usingFbxRunner = true;
-    this.pelvisGroup.visible = false;
     this.bodyRoot.add(wrapper);
 
-    // e) Clean Mixamo AnimationMixer with Hips X/Z root-motion lock & bone prefix mapping
+    // Clean Mixamo AnimationMixer with Hips X/Z root-motion lock & bone prefix mapping
     const boneMap = buildMixamoBoneMap(model);
     const mixer = new THREE.AnimationMixer(model);
     this.mixer = mixer;
@@ -1467,7 +1541,6 @@ export class Player {
       runAction.setLoop(THREE.LoopRepeat, Infinity);
       this.gltfActions.Run = runAction;
 
-      // Distinct cloned Idle clip paused at athletic frame for READY state
       const idleClip = runClip.clone();
       idleClip.name = 'Idle';
       const idleAction = mixer.clipAction(idleClip);
@@ -1490,7 +1563,16 @@ export class Player {
       this.gltfActions.Roll = rollAction;
     }
 
-    this.playGltfClip('Idle', 0);
+    // Start Run clip immediately with action.reset().play() and evaluate frame 0
+    const initialAction = this.gltfActions.Run ?? this.gltfActions.Idle;
+    if (initialAction) {
+      initialAction.reset();
+      initialAction.enabled = true;
+      initialAction.setEffectiveWeight(1);
+      initialAction.setEffectiveTimeScale(1);
+      initialAction.play();
+      this.activeClipName = this.gltfActions.Run ? 'Run' : 'Idle';
+    }
     mixer.update(0);
     return true;
   }
@@ -1528,6 +1610,7 @@ export class Player {
     }
 
     this.gltfRoot = wrapper;
+    this.proceduralRoot.visible = false;
     this.pelvisGroup.visible = false;
     this.bodyRoot.add(wrapper);
 
@@ -1605,8 +1688,6 @@ export class Player {
         desired.play();
         if (prev) {
           prev.crossFadeTo(desired, fadeDuration, false);
-        } else {
-          desired.fadeIn(fadeDuration);
         }
       }
       this.activeClipName = resolvedName;
@@ -1752,27 +1833,29 @@ export class Player {
     }
 
     if (this.mixer && (this.fbxRoot || this.gltfRoot)) {
-      // Optional Mixamo FBX / GLB mocap runner playback (Run / Jump / Roll / Idle)
+      // Mixamo FBX / GLB mocap runner playback (Run / Jump / Roll / Idle)
       const targetClip: 'Run' | 'Jump' | 'Roll' | 'Idle' = this.jetpackActive
         ? 'Jump'
         : this.isSliding
           ? 'Roll'
           : !this.isGrounded
             ? 'Jump'
-            : isRunning
+            : isRunning || this.usingFbxRunner
               ? 'Run'
               : 'Idle';
 
       let speedScale = 1;
       if (this.usingFbxRunner) {
         if (targetClip === 'Run') {
-          const speedRatio = THREE.MathUtils.clamp((speed - 16) / 18, 0, 1);
-          speedScale = THREE.MathUtils.lerp(1.05, 1.45, speedRatio);
+          if (isRunning) {
+            const speedRatio = THREE.MathUtils.clamp((speed - 16) / 18, 0, 1);
+            speedScale = THREE.MathUtils.lerp(1.05, 1.45, speedRatio);
+          } else {
+            // Smooth athletic warm-up stride on READY screen so Mixamo animation is immediately visible
+            speedScale = 0.65;
+          }
         } else if (targetClip === 'Roll') {
           speedScale = THREE.MathUtils.clamp(this.rollClipDuration / SLIDE_DURATION, 1.0, 2.2);
-        } else if (targetClip === 'Idle') {
-          // Paused athletic run pose in READY state
-          speedScale = 0;
         } else if (this.jetpackActive) {
           speedScale = 0.35;
         }
@@ -2032,7 +2115,8 @@ export class Player {
     this.shadowMesh.position.set(0, 0.03, 0);
     this.shadowMesh.scale.setScalar(1);
     if (this.mixer && (this.fbxRoot || this.gltfRoot)) {
-      this.playGltfClip('Idle', this.usingFbxRunner ? 0 : 1);
+      this.playGltfClip(this.usingFbxRunner ? 'Run' : 'Idle', this.usingFbxRunner ? 0.65 : 1);
+      this.mixer.update(0);
     }
   }
 }

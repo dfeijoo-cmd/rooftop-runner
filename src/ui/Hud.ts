@@ -321,6 +321,27 @@ const ULTRA_HUD_CSS = `
   color: rgba(248, 250, 252, 0.9);
 }
 
+.hud-model-status {
+  margin: 4px 0 0;
+  font-size: 10px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: rgba(226, 232, 240, 0.62);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-model-status.is-ok {
+  color: rgba(134, 239, 172, 0.8);
+}
+
+.hud-model-status.is-fallback {
+  color: rgba(253, 224, 71, 0.8);
+}
+
 /* Gameplay HUD header stack (topbar + active character pill + Fever x2 bar + Power-Up timers) */
 .hud-top-stack {
   display: flex;
@@ -1051,6 +1072,7 @@ export class Hud {
   private readonly startBestEl: HTMLElement;
   private readonly startTotalCoinsEl: HTMLElement;
   private readonly rosterPassiveEl: HTMLDivElement;
+  private readonly modelStatusEl: HTMLParagraphElement;
   private readonly rosterChips = new Map<KakaCharacterId, HTMLButtonElement>();
 
   private readonly pauseModal: HTMLDivElement;
@@ -1275,11 +1297,13 @@ export class Hud {
         <div id="hud-roster-passive" class="hud-roster-passive"></div>
         <button id="hud-start-btn" type="button" class="hud-btn hud-btn-primary">JUGAR</button>
         <p class="hud-hint">Desliza o usa flechas · Espacio para saltar · P para pausar</p>
+        <p id="hud-model-status" class="hud-model-status">Modelo: Cargando Mixamo FBX...</p>
       </div>
     `;
     this.startBestEl = this.startModal.querySelector('#hud-start-best')!;
     this.startTotalCoinsEl = this.startModal.querySelector('#hud-start-coins')!;
     this.rosterPassiveEl = this.startModal.querySelector('#hud-roster-passive')!;
+    this.modelStatusEl = this.startModal.querySelector('#hud-model-status')!;
 
     this.startModal.querySelectorAll<HTMLButtonElement>('.hud-roster-chip').forEach((chip) => {
       const charId = resolveCharacterId(chip.dataset.characterId);
@@ -1560,6 +1584,15 @@ export class Hud {
     this.startTotalCoinsEl.textContent = String(totalCoins);
     this.goBestEl.textContent = `${bestMeters} m`;
     this.goTotalCoinsEl.textContent = String(totalCoins);
+  }
+
+  public setModelStatus(
+    text: string,
+    variant: 'loading' | 'ok' | 'fallback' = 'loading'
+  ): void {
+    this.modelStatusEl.textContent = text;
+    this.modelStatusEl.classList.toggle('is-ok', variant === 'ok');
+    this.modelStatusEl.classList.toggle('is-fallback', variant === 'fallback');
   }
 
   public setMuted(muted: boolean): void {
