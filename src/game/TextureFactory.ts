@@ -12,38 +12,62 @@ export interface BillboardTextureSet {
   emissiveMap: THREE.CanvasTexture;
 }
 
+export const LED_BILLBOARD_COUNT = 6;
+
 const BILLBOARD_DEFS = [
   {
-    title: "KAKA'S EDITION",
-    sub: 'ROOFTOP SURFERS · SPECIAL',
+    id: 'kakas_crew',
+    title: "LOS KAKA'S",
+    sub: 'KITO · CARLOS · MIGUEL · JOAQUIN · CARTES',
+    accentA: '#f2c12e',
+    accentB: '#c81d4e',
+    bgA: '#0a0814',
+    bgB: '#1c0c24'
+  },
+  {
+    id: 'visca_barca',
+    title: 'VISCA EL BARÇA',
+    sub: 'MÉS QUE UN CLUB',
+    accentA: '#edbb00',
+    accentB: '#a50044',
+    bgA: '#04142b',
+    bgB: '#2b0618'
+  },
+  {
+    id: 'pizzas_burgers',
+    title: 'PIZZAS & BURGERS',
+    sub: "NOCHE DE PIZZAS & BURGERS — LOS KAKA'S",
+    accentA: '#f5b82e',
+    accentB: '#d94816',
+    bgA: '#170a05',
+    bgB: '#2b1208'
+  },
+  {
+    id: 'kakas_cup',
+    title: "KAKA'S CUP",
+    sub: 'VOLEY & FÚTBOL',
+    accentA: '#f2c21a',
+    accentB: '#1273de',
+    bgA: '#061124',
+    bgB: '#0c2240'
+  },
+  {
+    id: 'rooftop_surfers',
+    title: 'ROOFTOP SURFERS',
+    sub: "KAKA'S EDITION",
     accentA: '#f5b82e',
     accentB: '#e63917',
     bgA: '#0b0508',
     bgB: '#220810'
   },
   {
-    title: 'RUN THE ROOFTOPS',
-    sub: 'ENDLESS SKYLINE PARKOUR',
-    accentA: '#22b8e6',
-    accentB: '#e59f1f',
-    bgA: '#050e1a',
-    bgB: '#0c2038'
-  },
-  {
-    title: 'MIDNIGHT FESTIVAL',
-    sub: 'LIVE CITY ARENA · 2026',
-    accentA: '#e85574',
-    accentB: '#d98416',
-    bgA: '#0f0717',
-    bgB: '#250b24'
-  },
-  {
-    title: 'METRO 2026',
-    sub: 'HIGH-SPEED ELEVATED EXPRESS',
-    accentA: '#1cbcd4',
-    accentB: '#c8d6e5',
-    bgA: '#051017',
-    bgB: '#0a2230'
+    id: 'camp_nou',
+    title: 'FORÇA BARÇA',
+    sub: 'CAMP NOU EXPRESS',
+    accentA: '#edbb00',
+    accentB: '#004d98',
+    bgA: '#061228',
+    bgB: '#280716'
   }
 ] as const;
 
@@ -76,10 +100,15 @@ export class TextureFactory {
   private trainRoof?: PbrTextureSet;
   private hvacGrille?: PbrTextureSet;
   private avenueAsphalt?: PbrTextureSet;
+  private denimPbr?: PbrTextureSet;
+  private footballPbr?: PbrTextureSet;
+  private volleyballPbr?: PbrTextureSet;
   private readonly glassTowers = new Map<number, PbrTextureSet>();
   private readonly classicBuildings = new Map<number, PbrTextureSet>();
   private readonly hazardBarriers = new Map<'yellow' | 'red', PbrTextureSet>();
   private readonly billboards = new Map<number, BillboardTextureSet>();
+  private readonly hoodies = new Map<string, PbrTextureSet>();
+  private readonly trainDestinations = new Map<string, BillboardTextureSet>();
 
   constructor(maxAnisotropy = 16) {
     this.maxAnisotropy = Math.min(Math.max(1, maxAnisotropy), 16);
@@ -393,21 +422,35 @@ export class TextureFactory {
       hCtx.fillRect(0, y + 7, w, 7);
     }
 
-    // Deep industrial transit livery stripe (slate-steel blue & amber-ochre)
-    const stripeGrad = aCtx.createLinearGradient(0, 610, 0, 686);
-    stripeGrad.addColorStop(0, '#174263');
-    stripeGrad.addColorStop(0.5, '#1e547d');
-    stripeGrad.addColorStop(1, '#12334d');
-    aCtx.fillStyle = stripeGrad;
-    aCtx.fillRect(0, 608, w, 74);
+    // Metallic Blaugrana (#004d98 / #a50044) & gold accent livery over dark gunmetal steel
+    const blueStripeGrad = aCtx.createLinearGradient(0, 598, 0, 646);
+    blueStripeGrad.addColorStop(0, '#003a75');
+    blueStripeGrad.addColorStop(0.5, '#004d98');
+    blueStripeGrad.addColorStop(1, '#003366');
+    aCtx.fillStyle = blueStripeGrad;
+    aCtx.fillRect(0, 598, w, 46);
 
-    aCtx.fillStyle = '#b56c12';
-    aCtx.fillRect(0, 686, w, 24);
-    aCtx.fillStyle = '#6c7785';
-    aCtx.fillRect(0, 682, w, 4);
+    const granaStripeGrad = aCtx.createLinearGradient(0, 648, 0, 696);
+    granaStripeGrad.addColorStop(0, '#850036');
+    granaStripeGrad.addColorStop(0.5, '#a50044');
+    granaStripeGrad.addColorStop(1, '#6e002c');
+    aCtx.fillStyle = granaStripeGrad;
+    aCtx.fillRect(0, 648, w, 46);
 
-    rCtx.fillStyle = '#404040';
-    rCtx.fillRect(0, 608, w, 102);
+    // Crisp gold metallic pinstripe dividers & trim
+    aCtx.fillStyle = '#d4a314';
+    aCtx.fillRect(0, 592, w, 6);
+    aCtx.fillRect(0, 643, w, 6);
+    aCtx.fillRect(0, 694, w, 14);
+
+    // Subtle metallic sheen along blaugrana livery
+    hCtx.fillStyle = '#9c9c9c';
+    hCtx.fillRect(0, 592, w, 6);
+    hCtx.fillRect(0, 643, w, 6);
+    hCtx.fillRect(0, 694, w, 14);
+
+    rCtx.fillStyle = '#3c3c3c';
+    rCtx.fillRect(0, 592, w, 116);
 
     // Upper dark charcoal window fascia band
     aCtx.fillStyle = '#151920';
@@ -594,10 +637,10 @@ export class TextureFactory {
     // Crisp amber LED matrix text (controlled bloom above threshold 1.45)
     const drawLedText = (ctx: CanvasRenderingContext2D, color: string) => {
       ctx.fillStyle = color;
-      ctx.font = '900 66px monospace';
+      ctx.font = '900 62px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('METRO 2026', 512, 145);
+      ctx.fillText("LOS KAKA'S", 512, 145);
     };
     drawLedText(aCtx, '#f5ba3b');
     drawLedText(eCtx, '#f0a922');
@@ -623,11 +666,17 @@ export class TextureFactory {
     hCtx.fillStyle = '#b4b4b4';
     hCtx.fillRect(504, 248, 16, 326);
 
-    // Deep industrial transit stripe across nose
-    aCtx.fillStyle = '#1a4c70';
-    aCtx.fillRect(0, 620, size, 66);
-    aCtx.fillStyle = '#b56c12';
-    aCtx.fillRect(0, 690, size, 24);
+    // Blaugrana & gold accent transit stripe across nose
+    aCtx.fillStyle = '#d4a314';
+    aCtx.fillRect(0, 610, size, 6);
+    aCtx.fillStyle = '#004d98';
+    aCtx.fillRect(0, 616, size, 40);
+    aCtx.fillStyle = '#d4a314';
+    aCtx.fillRect(0, 656, size, 6);
+    aCtx.fillStyle = '#a50044';
+    aCtx.fillRect(0, 662, size, 40);
+    aCtx.fillStyle = '#d4a314';
+    aCtx.fillRect(0, 702, size, 12);
 
     // Headlight recess housings
     for (const hx of [210, 814]) {
@@ -1509,8 +1558,9 @@ export class TextureFactory {
   }
 
   /**
-   * e) High-contrast 1024x512 LED billboards with deep saturated dark backgrounds
-   *    and sharp legible typography (no white backgrounds that saturate Bloom).
+   * e) High-contrast 1024x512 LED billboards with deep saturated dark backgrounds,
+   *    bespoke Kaka's / Barça / Pizzas & Burgers / Voley & Fútbol artwork, and
+   *    sharp legible typography (calibrated so Bloom never blows out to white).
    */
   public getLedBillboard(index: number): BillboardTextureSet {
     const key = ((index % BILLBOARD_DEFS.length) + BILLBOARD_DEFS.length) % BILLBOARD_DEFS.length;
@@ -1523,19 +1573,197 @@ export class TextureFactory {
     const { canvas: albedoC, ctx: aCtx } = createCanvas(w, h);
     const { canvas: emissiveC, ctx: eCtx } = createCanvas(w, h);
 
+    const drawPizzaGraphic = (ctx: CanvasRenderingContext2D, cx: number, cy: number) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-0.18);
+      // Crust arc
+      ctx.fillStyle = '#cf8428';
+      ctx.beginPath();
+      ctx.moveTo(-64, -46);
+      ctx.quadraticCurveTo(0, -76, 64, -46);
+      ctx.lineTo(54, -24);
+      ctx.quadraticCurveTo(0, -48, -54, -24);
+      ctx.closePath();
+      ctx.fill();
+      // Melted cheese wedge
+      ctx.fillStyle = '#f2be22';
+      ctx.beginPath();
+      ctx.moveTo(-54, -24);
+      ctx.quadraticCurveTo(0, -48, 54, -24);
+      ctx.lineTo(0, 72);
+      ctx.closePath();
+      ctx.fill();
+      // Pepperoni slices
+      ctx.fillStyle = '#b81d18';
+      for (const [px, py, r] of [
+        [-18, -14, 12],
+        [18, -10, 11],
+        [0, 14, 12],
+        [-10, 34, 9],
+        [10, 26, 8]
+      ]) {
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+
+    const drawBurgerGraphic = (ctx: CanvasRenderingContext2D, cx: number, cy: number) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      // Top domed bun
+      ctx.fillStyle = '#d98a2b';
+      ctx.beginPath();
+      ctx.arc(0, -14, 56, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      // Sesame seeds
+      ctx.fillStyle = '#f5e4b8';
+      for (const [sx, sy] of [
+        [-26, -34],
+        [-8, -44],
+        [14, -42],
+        [28, -30],
+        [2, -26]
+      ]) {
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 5, 2.5, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Lettuce wave
+      ctx.fillStyle = '#3da834';
+      ctx.fillRect(-58, -12, 116, 12);
+      // Melted cheddar
+      ctx.fillStyle = '#f2b818';
+      ctx.beginPath();
+      ctx.moveTo(-56, 0);
+      ctx.lineTo(56, 0);
+      ctx.lineTo(52, 14);
+      ctx.lineTo(24, 20);
+      ctx.lineTo(0, 12);
+      ctx.lineTo(-28, 20);
+      ctx.lineTo(-52, 12);
+      ctx.closePath();
+      ctx.fill();
+      // Seared patty
+      ctx.fillStyle = '#5c2c18';
+      ctx.fillRect(-56, 14, 112, 20);
+      // Bottom bun
+      ctx.fillStyle = '#cc7d22';
+      ctx.fillRect(-54, 36, 108, 18);
+      ctx.restore();
+    };
+
+    const drawSportCupArtwork = (ctx: CanvasRenderingContext2D) => {
+      // Stylized football on left
+      ctx.save();
+      ctx.translate(132, 258);
+      ctx.fillStyle = '#dce4ef';
+      ctx.beginPath();
+      ctx.arc(0, 0, 56, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#0e141f';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.fillStyle = '#141923';
+      const drawPoly = (ox: number, oy: number, r: number) => {
+        ctx.beginPath();
+        for (let k = 0; k < 5; k++) {
+          const a = -Math.PI / 2 + (k * Math.PI * 2) / 5;
+          const x = ox + Math.cos(a) * r;
+          const y = oy + Math.sin(a) * r;
+          if (k === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fill();
+      };
+      drawPoly(0, 0, 18);
+      drawPoly(-34, -22, 13);
+      drawPoly(34, -22, 13);
+      drawPoly(-24, 34, 13);
+      drawPoly(24, 34, 13);
+      ctx.restore();
+
+      // Stylized volleyball net + yellow/blue volleyball on right
+      ctx.save();
+      ctx.translate(888, 258);
+      ctx.strokeStyle = 'rgba(220, 232, 248, 0.55)';
+      ctx.lineWidth = 2.5;
+      for (let gx = -62; gx <= 62; gx += 18) {
+        ctx.beginPath();
+        ctx.moveTo(gx, -56);
+        ctx.lineTo(gx, 56);
+        ctx.stroke();
+      }
+      for (let gy = -48; gy <= 48; gy += 16) {
+        ctx.beginPath();
+        ctx.moveTo(-64, gy);
+        ctx.lineTo(64, gy);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#f2c21a';
+      ctx.fillRect(-66, -60, 132, 8);
+      // Volleyball emblem over net
+      ctx.beginPath();
+      ctx.arc(0, 4, 38, 0, Math.PI * 2);
+      ctx.fillStyle = '#f0be18';
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = '#0b4eb5';
+      ctx.beginPath();
+      ctx.arc(-22, -16, 36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#dfe6f0';
+      ctx.beginPath();
+      ctx.arc(28, 22, 32, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = '#0c1420';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 4, 38, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    };
+
     const drawScreen = (ctx: CanvasRenderingContext2D, isEmissive: boolean) => {
-      const grad = ctx.createLinearGradient(0, 0, w, h);
-      grad.addColorStop(0, isEmissive ? '#050408' : def.bgA);
-      grad.addColorStop(1, isEmissive ? '#0d0914' : def.bgB);
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
+      if (def.id === 'visca_barca' || def.id === 'camp_nou') {
+        // Blaugrana vertical stripes + dark vignette gradient
+        const stripeW = w / 6;
+        for (let s = 0; s < 6; s++) {
+          ctx.fillStyle =
+            s % 2 === 0
+              ? isEmissive
+                ? '#041a38'
+                : '#003872'
+              : isEmissive
+                ? '#2d0416'
+                : '#7c0034';
+          ctx.fillRect(s * stripeW, 0, stripeW + 1, h);
+        }
+        const vignette = ctx.createRadialGradient(w / 2, h / 2, 120, w / 2, h / 2, w * 0.65);
+        vignette.addColorStop(0, 'rgba(6, 10, 20, 0.25)');
+        vignette.addColorStop(1, 'rgba(4, 6, 14, 0.72)');
+        ctx.fillStyle = vignette;
+        ctx.fillRect(0, 0, w, h);
+      } else {
+        const grad = ctx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, isEmissive ? '#050408' : def.bgA);
+        grad.addColorStop(1, isEmissive ? '#0e0a16' : def.bgB);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+      }
 
       // Saturated diagonal kinetic accent slash
       const slashGrad = ctx.createLinearGradient(560, 0, w, h);
       slashGrad.addColorStop(0, def.accentA);
       slashGrad.addColorStop(1, def.accentB);
       ctx.save();
-      ctx.globalAlpha = isEmissive ? 0.24 : 0.18;
+      ctx.globalAlpha = isEmissive ? 0.22 : 0.18;
       ctx.fillStyle = slashGrad;
       ctx.beginPath();
       ctx.moveTo(690, 0);
@@ -1546,6 +1774,20 @@ export class TextureFactory {
       ctx.fill();
       ctx.restore();
 
+      // Custom graphic emblems for Pizzas & Burgers and Kaka's Cup
+      if (def.id === 'pizzas_burgers') {
+        drawPizzaGraphic(ctx, 128, 258);
+        drawBurgerGraphic(ctx, 896, 260);
+      } else if (def.id === 'kakas_cup') {
+        drawSportCupArtwork(ctx);
+      } else if (def.id === 'kakas_crew') {
+        // Subtle blaugrana corner chevrons
+        ctx.fillStyle = '#004d98';
+        ctx.fillRect(36, 36, 160, 14);
+        ctx.fillStyle = '#a50044';
+        ctx.fillRect(w - 196, 36, 160, 14);
+      }
+
       // Crisp outer neon border
       const borderGrad = ctx.createLinearGradient(0, 0, w, h);
       borderGrad.addColorStop(0, def.accentA);
@@ -1554,36 +1796,101 @@ export class TextureFactory {
       ctx.lineWidth = 14;
       ctx.strokeRect(18, 18, w - 36, h - 36);
 
-      // Subtitle text
-      ctx.fillStyle = def.accentA;
-      ctx.font = '800 36px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(def.sub, w / 2, 134, w - 120);
 
-      // Sharp headline with controlled glow (never saturating Bloom into white)
-      ctx.save();
-      ctx.font = '900 104px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-      ctx.shadowColor = def.accentB;
-      ctx.shadowBlur = isEmissive ? 12 : 6;
-      if (key === 0) {
-        const textGrad = ctx.createLinearGradient(0, 210, 0, 330);
-        textGrad.addColorStop(0, '#ffe082');
-        textGrad.addColorStop(0.5, '#f5b01e');
-        textGrad.addColorStop(1, '#e03914');
+      if (def.id === 'kakas_crew') {
+        // Top tag + huge LOS KAKA'S + full 5-friend roster bar
+        ctx.fillStyle = '#f2c12e';
+        ctx.font = '800 32px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.fillText('CREW OFICIAL · BARÇA · VOLEY · FÚTBOL', w / 2, 108, w - 120);
+
+        ctx.save();
+        ctx.font = '900 112px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.shadowColor = '#a50044';
+        ctx.shadowBlur = isEmissive ? 12 : 6;
+        const textGrad = ctx.createLinearGradient(0, 165, 0, 290);
+        textGrad.addColorStop(0, '#ffe38a');
+        textGrad.addColorStop(0.5, '#f5b822');
+        textGrad.addColorStop(1, '#e04218');
         ctx.fillStyle = textGrad;
-      } else {
-        ctx.fillStyle = '#d9e6f7';
-      }
-      ctx.fillText(def.title, w / 2, 272, w - 110);
-      ctx.restore();
+        ctx.fillText(def.title, w / 2, 232, w - 110);
+        ctx.restore();
 
-      // Bottom accent bar
-      ctx.fillStyle = borderGrad;
-      ctx.fillRect(282, 374, 460, 14);
+        // Dark pill band for the 5 names
+        ctx.fillStyle = 'rgba(6, 10, 20, 0.78)';
+        ctx.fillRect(68, 326, w - 136, 72);
+        ctx.strokeStyle = '#edbb00';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(68, 326, w - 136, 72);
+
+        ctx.fillStyle = '#e5edf8';
+        ctx.font = '900 34px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.fillText(def.sub, w / 2, 362, w - 160);
+      } else if (def.id === 'pizzas_burgers') {
+        ctx.fillStyle = '#f5b82e';
+        ctx.font = '900 34px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.fillText('NOCHE DE', w / 2, 128, 560);
+
+        ctx.save();
+        ctx.font = '900 78px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.shadowColor = '#d94816';
+        ctx.shadowBlur = isEmissive ? 10 : 5;
+        ctx.fillStyle = '#f5df9e';
+        ctx.fillText('PIZZAS & BURGERS', w / 2, 248, 600);
+        ctx.restore();
+
+        ctx.fillStyle = '#f5b82e';
+        ctx.font = '900 36px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.fillText("— LOS KAKA'S —", w / 2, 358, 560);
+      } else if (def.id === 'kakas_cup') {
+        ctx.fillStyle = '#f2c21a';
+        ctx.font = '800 34px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.fillText('TORNEO OFICIAL', w / 2, 126, 560);
+
+        ctx.save();
+        ctx.font = '900 94px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.shadowColor = '#1273de';
+        ctx.shadowBlur = isEmissive ? 12 : 6;
+        ctx.fillStyle = '#e3eefc';
+        ctx.fillText(def.title, w / 2, 248, 560);
+        ctx.restore();
+
+        ctx.fillStyle = '#f2c21a';
+        ctx.font = '900 44px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.fillText(def.sub, w / 2, 362, 560);
+      } else {
+        // VISCA EL BARÇA, ROOFTOP SURFERS, FORÇA BARÇA
+        ctx.fillStyle = def.accentA;
+        ctx.font = '900 38px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.fillText(def.sub, w / 2, 134, w - 120);
+
+        ctx.save();
+        ctx.font = '900 100px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.shadowColor = def.accentB;
+        ctx.shadowBlur = isEmissive ? 12 : 6;
+        if (def.id === 'visca_barca' || def.id === 'camp_nou') {
+          const goldGrad = ctx.createLinearGradient(0, 200, 0, 325);
+          goldGrad.addColorStop(0, '#ffea94');
+          goldGrad.addColorStop(0.55, '#edbb00');
+          goldGrad.addColorStop(1, '#c98800');
+          ctx.fillStyle = goldGrad;
+        } else {
+          const fireGrad = ctx.createLinearGradient(0, 200, 0, 325);
+          fireGrad.addColorStop(0, '#ffe082');
+          fireGrad.addColorStop(0.5, '#f5b01e');
+          fireGrad.addColorStop(1, '#e03914');
+          ctx.fillStyle = fireGrad;
+        }
+        ctx.fillText(def.title, w / 2, 268, w - 110);
+        ctx.restore();
+
+        ctx.fillStyle = borderGrad;
+        ctx.fillRect(262, 376, 500, 14);
+      }
 
       // Subtle LED dot-matrix horizontal scanlines
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
       for (let y = 0; y < h; y += 8) {
         ctx.fillRect(0, y, w, 2);
       }
@@ -1605,6 +1912,803 @@ export class TextureFactory {
     return set;
   }
 
+  /**
+   * 1024x1024 cotton/fleece hoodie PBR texture set for Los Kaka's characters.
+   * UV layout matches a LatheGeometry starting at phiStart = Math.PI:
+   *  - u = 0.50 (x = 512) is the BACK facing the third-person chase camera (+Z)
+   *  - u = 0.00 / 1.00 (x = 0 / 1024) is the FRONT chest zipper (-Z)
+   *  - u = 0.10 (x = 102) is left chest (heart side) for the stylized Barça crest
+   *  - v = 1 (y = 0) is collar/shoulders; v = 0 (y = 1024) is ribbed waist hem
+   */
+  public createHoodieTextures(name: string, number: string, style: string): PbrTextureSet {
+    const cacheKey = `${name}_${number}_${style}`;
+    const cached = this.hoodies.get(cacheKey);
+    if (cached) return cached;
+
+    const size = 1024;
+    const { canvas: albedoC, ctx: aCtx } = createCanvas(size, size);
+    const { canvas: heightC, ctx: hCtx } = createCanvas(size, size);
+    const { canvas: roughC, ctx: rCtx } = createCanvas(size, size);
+    const rand = makeRng(
+      Array.from(cacheKey).reduce((acc, ch) => ((acc * 31 + ch.charCodeAt(0)) >>> 0), 7919)
+    );
+
+    const palette = (() => {
+      switch (style) {
+        case 'carlos':
+          return {
+            base: '#004d98',
+            secondary: '#a50044',
+            trim: '#edbb00',
+            collar: '#0c2244',
+            textFill: '#f2c41a',
+            textStroke: '#09111f'
+          };
+        case 'miguel':
+          return {
+            base: '#c41820',
+            secondary: '#004d98',
+            trim: '#edbb00',
+            collar: '#003a75',
+            textFill: '#e8edf5',
+            textStroke: '#12080a'
+          };
+        case 'joaquin':
+          return {
+            base: '#0e2447',
+            secondary: '#a50044',
+            trim: '#f5c418',
+            collar: '#091832',
+            textFill: '#f5c418',
+            textStroke: '#070e1c'
+          };
+        case 'cartes':
+          return {
+            base: '#7a0c34',
+            secondary: '#004d98',
+            trim: '#edbb00',
+            collar: '#161a22',
+            textFill: '#f2c41a',
+            textStroke: '#0f0810'
+          };
+        case 'kito':
+        default:
+          return {
+            base: '#b51422',
+            secondary: '#004d98',
+            trim: '#edbb00',
+            collar: '#8a0f1c',
+            textFill: '#f2c41a',
+            textStroke: '#120608'
+          };
+      }
+    })();
+
+    // Base fleece albedo, height & matte cotton roughness (0.82 - 0.92)
+    aCtx.fillStyle = palette.base;
+    aCtx.fillRect(0, 0, size, size);
+    hCtx.fillStyle = '#808080';
+    hCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = '#dadada';
+    rCtx.fillRect(0, 0, size, size);
+
+    // Style-specific kit geometry & Barça-inspired stripes/panels
+    if (style === 'carlos') {
+      // Classic Barça vertical blaugrana stripes
+      const stripeCount = 12;
+      const sw = size / stripeCount;
+      for (let i = 0; i < stripeCount; i++) {
+        aCtx.fillStyle = i % 2 === 0 ? '#004d98' : '#a50044';
+        aCtx.fillRect(i * sw, 0, sw + 1, size);
+      }
+      // Clean dark navy shoulder yoke & back name contrast plate
+      aCtx.fillStyle = palette.collar;
+      aCtx.fillRect(0, 0, size, 128);
+      aCtx.fillStyle = palette.trim;
+      aCtx.fillRect(0, 128, size, 12);
+    } else if (style === 'miguel') {
+      // Athletic red with Barça blue side flanks & diagonal gold sash
+      aCtx.fillStyle = '#004d98';
+      aCtx.fillRect(216, 0, 88, size);
+      aCtx.fillRect(720, 0, 88, size);
+      aCtx.fillStyle = '#edbb00';
+      aCtx.fillRect(210, 0, 10, size);
+      aCtx.fillRect(804, 0, 10, size);
+      // Chest & back gold athletic band
+      aCtx.fillStyle = '#edbb00';
+      aCtx.fillRect(0, 152, size, 18);
+      aCtx.fillStyle = '#004d98';
+      aCtx.fillRect(0, 0, size, 124);
+    } else if (style === 'joaquin') {
+      // Deep Barça navy with bold grana chest/upper-back panel & bright yellow accents
+      aCtx.fillStyle = '#a50044';
+      aCtx.fillRect(0, 118, size, 230);
+      aCtx.fillStyle = '#f5c418';
+      aCtx.fillRect(0, 112, size, 12);
+      aCtx.fillRect(0, 346, size, 14);
+      // Subtle side stripes
+      aCtx.fillStyle = '#a50044';
+      aCtx.fillRect(236, 360, 44, size - 360);
+      aCtx.fillRect(744, 360, 44, size - 360);
+    } else if (style === 'cartes') {
+      // Deep grana with obsidian black upper shoulder yoke & twin blue/gold bands
+      aCtx.fillStyle = '#181c24';
+      aCtx.fillRect(0, 0, size, 146);
+      aCtx.fillStyle = '#004d98';
+      aCtx.fillRect(0, 146, size, 32);
+      aCtx.fillStyle = '#edbb00';
+      aCtx.fillRect(0, 178, size, 12);
+      // Twin side blue/gold stripes
+      aCtx.fillStyle = '#004d98';
+      aCtx.fillRect(232, 190, 42, size - 190);
+      aCtx.fillRect(750, 190, 42, size - 190);
+      aCtx.fillStyle = '#edbb00';
+      aCtx.fillRect(222, 190, 10, size - 190);
+      aCtx.fillRect(792, 190, 10, size - 190);
+    } else {
+      // KITO (#10): Crimson red with vertical blaugrana chest/side stripe & gold piping
+      aCtx.fillStyle = '#004d98';
+      aCtx.fillRect(226, 0, 34, size);
+      aCtx.fillRect(764, 0, 34, size);
+      aCtx.fillStyle = '#a50044';
+      aCtx.fillRect(260, 0, 26, size);
+      aCtx.fillRect(738, 0, 26, size);
+      // Front vertical blaugrana chest ribbon near zipper
+      aCtx.fillStyle = '#004d98';
+      aCtx.fillRect(0, 0, 44, size);
+      aCtx.fillStyle = '#a50044';
+      aCtx.fillRect(size - 44, 0, 44, size);
+      // Gold yoke piping
+      aCtx.fillStyle = '#edbb00';
+      aCtx.fillRect(0, 126, size, 12);
+      aCtx.fillRect(218, 0, 8, size);
+      aCtx.fillRect(798, 0, 8, size);
+    }
+
+    // Fine cotton fleece knit micro-weave (albedo subtle grain + Sobel normal height)
+    for (let y = 0; y < size; y += 3) {
+      const bright = (y % 6) === 0;
+      aCtx.fillStyle = bright ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.035)';
+      aCtx.fillRect(0, y, size, 1);
+      hCtx.fillStyle = bright ? 'rgba(154,154,154,0.35)' : 'rgba(104,104,104,0.35)';
+      hCtx.fillRect(0, y, size, 1);
+    }
+    for (let i = 0; i < 24000; i++) {
+      const x = (rand() * size) | 0;
+      const y = (rand() * size) | 0;
+      const light = rand() > 0.5;
+      aCtx.fillStyle = light ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.05)';
+      aCtx.fillRect(x, y, 2, 2);
+      hCtx.fillStyle = light ? 'rgba(176,176,176,0.36)' : 'rgba(84,84,84,0.36)';
+      hCtx.fillRect(x, y, 2, 2);
+    }
+
+    // Subtle anatomical cloth folds & creases (draped waist + shoulder tension folds)
+    const drawFold = (x1: number, y1: number, cx: number, cy: number, x2: number, y2: number, wLine: number) => {
+      aCtx.save();
+      aCtx.strokeStyle = 'rgba(0, 0, 0, 0.14)';
+      aCtx.lineWidth = wLine;
+      aCtx.lineCap = 'round';
+      aCtx.beginPath();
+      aCtx.moveTo(x1, y1);
+      aCtx.quadraticCurveTo(cx, cy, x2, y2);
+      aCtx.stroke();
+      aCtx.strokeStyle = 'rgba(255, 255, 255, 0.055)';
+      aCtx.lineWidth = wLine * 0.55;
+      aCtx.beginPath();
+      aCtx.moveTo(x1, y1 - wLine * 0.35);
+      aCtx.quadraticCurveTo(cx, cy - wLine * 0.35, x2, y2 - wLine * 0.35);
+      aCtx.stroke();
+      aCtx.restore();
+
+      hCtx.save();
+      hCtx.strokeStyle = 'rgba(42, 42, 42, 0.42)';
+      hCtx.lineWidth = wLine;
+      hCtx.lineCap = 'round';
+      hCtx.beginPath();
+      hCtx.moveTo(x1, y1);
+      hCtx.quadraticCurveTo(cx, cy, x2, y2);
+      hCtx.stroke();
+      hCtx.strokeStyle = 'rgba(205, 205, 205, 0.36)';
+      hCtx.lineWidth = wLine * 0.6;
+      hCtx.beginPath();
+      hCtx.moveTo(x1, y1 - wLine * 0.4);
+      hCtx.quadraticCurveTo(cx, cy - wLine * 0.4, x2, y2 - wLine * 0.4);
+      hCtx.stroke();
+      hCtx.restore();
+    };
+
+    // Lower back & waist drapery folds + shoulder blade creases
+    drawFold(310, 770, 512, 815, 714, 770, 18);
+    drawFold(330, 840, 512, 868, 694, 840, 15);
+    drawFold(270, 240, 345, 310, 370, 390, 12);
+    drawFold(754, 240, 679, 310, 654, 390, 12);
+    drawFold(260, 620, 330, 675, 390, 710, 12);
+    drawFold(764, 620, 694, 675, 634, 710, 12);
+
+    // Side structural seams (x = 256, x = 768) & double top-stitching
+    for (const sx of [256, 768]) {
+      aCtx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+      aCtx.fillRect(sx - 2, 0, 4, size);
+      hCtx.fillStyle = '#383838';
+      hCtx.fillRect(sx - 2, 0, 4, size);
+
+      aCtx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      for (let sy = 10; sy < size; sy += 16) {
+        aCtx.fillRect(sx - 9, sy, 2, 8);
+        aCtx.fillRect(sx + 7, sy, 2, 8);
+        hCtx.fillStyle = '#cfcfcf';
+        hCtx.fillRect(sx - 9, sy, 2, 8);
+        hCtx.fillRect(sx + 7, sy, 2, 8);
+      }
+    }
+
+    // Ribbed elastic hoodie waist hem (bottom y = 900..1024)
+    aCtx.fillStyle = palette.collar;
+    aCtx.fillRect(0, 904, size, 120);
+    aCtx.fillStyle = palette.trim;
+    aCtx.fillRect(0, 904, size, 10);
+    for (let rx = 0; rx < size; rx += 10) {
+      aCtx.fillStyle = 'rgba(0,0,0,0.22)';
+      aCtx.fillRect(rx, 914, 4, 110);
+      hCtx.fillStyle = '#484848';
+      hCtx.fillRect(rx, 914, 4, 110);
+      hCtx.fillStyle = '#c4c4c4';
+      hCtx.fillRect(rx + 4, 914, 5, 110);
+    }
+
+    // Stylized Barça shield crest on left chest (u ~ 0.10 -> x = 104, y = 290)
+    const drawCrest = (cx: number, cy: number) => {
+      aCtx.save();
+      aCtx.translate(cx, cy);
+      aCtx.beginPath();
+      aCtx.moveTo(-34, -40);
+      aCtx.lineTo(34, -40);
+      aCtx.lineTo(38, 6);
+      aCtx.quadraticCurveTo(32, 34, 0, 46);
+      aCtx.quadraticCurveTo(-32, 34, -38, 6);
+      aCtx.closePath();
+      aCtx.fillStyle = '#edbb00';
+      aCtx.fill();
+      aCtx.lineWidth = 4;
+      aCtx.strokeStyle = '#12151e';
+      aCtx.stroke();
+
+      aCtx.save();
+      aCtx.clip();
+      // Upper left red cross / upper right senyera stripes
+      aCtx.fillStyle = '#e0e6ee';
+      aCtx.fillRect(-38, -40, 38, 34);
+      aCtx.fillStyle = '#c41820';
+      aCtx.fillRect(-24, -40, 10, 34);
+      aCtx.fillRect(-38, -28, 38, 10);
+
+      aCtx.fillStyle = '#f2c21a';
+      aCtx.fillRect(0, -40, 38, 34);
+      aCtx.fillStyle = '#c41820';
+      for (let sx = 5; sx < 38; sx += 10) {
+        aCtx.fillRect(sx, -40, 5, 34);
+      }
+
+      // Center gold band
+      aCtx.fillStyle = '#edbb00';
+      aCtx.fillRect(-40, -6, 80, 14);
+      aCtx.fillStyle = '#12151e';
+      aCtx.font = '900 11px sans-serif';
+      aCtx.textAlign = 'center';
+      aCtx.textBaseline = 'middle';
+      aCtx.fillText("KAKA'S", 0, 1);
+
+      // Lower blaugrana stripes
+      for (let i = -36; i < 36; i += 14) {
+        aCtx.fillStyle = ((i + 36) / 14) % 2 === 0 ? '#004d98' : '#a50044';
+        aCtx.fillRect(i, 8, 14, 42);
+      }
+      aCtx.restore();
+      aCtx.restore();
+
+      // Subtle embroidered relief on normal map
+      hCtx.fillStyle = '#bcbcbc';
+      hCtx.beginPath();
+      hCtx.arc(cx, cy, 34, 0, Math.PI * 2);
+      hCtx.fill();
+    };
+    drawCrest(104, 286);
+
+    // =========================================================================
+    // BACK PRINT (centered at x = 512 / u = 0.50 -> directly faces chase camera)
+    // =========================================================================
+    aCtx.save();
+    aCtx.textAlign = 'center';
+    aCtx.textBaseline = 'middle';
+
+    // Subtle matte athletic back nameplate shadow behind text for striped jerseys
+    if (style === 'carlos') {
+      aCtx.fillStyle = 'rgba(8, 18, 38, 0.52)';
+      aCtx.fillRect(318, 224, 388, 524);
+      aCtx.strokeStyle = 'rgba(237, 187, 0, 0.55)';
+      aCtx.lineWidth = 4;
+      aCtx.strokeRect(318, 224, 388, 524);
+    }
+
+    // Large crisp player NAME across upper-mid back (clearly below draped hood)
+    aCtx.font = '900 76px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    aCtx.lineJoin = 'round';
+    aCtx.lineWidth = 14;
+    aCtx.strokeStyle = palette.textStroke;
+    aCtx.strokeText(name.toUpperCase(), 512, 294, 356);
+    aCtx.fillStyle = palette.textFill;
+    aCtx.fillText(name.toUpperCase(), 512, 294, 356);
+
+    // Huge crisp DORSAL NUMBER across center back
+    aCtx.font = '900 264px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    aCtx.lineWidth = 22;
+    aCtx.strokeStyle = palette.textStroke;
+    aCtx.strokeText(number, 512, 522, 360);
+    aCtx.fillStyle = palette.textFill;
+    aCtx.fillText(number, 512, 522, 360);
+
+    // Crisp vinyl print inner highlight & lower crew tag
+    aCtx.font = '900 32px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    aCtx.lineWidth = 6;
+    aCtx.strokeStyle = palette.textStroke;
+    aCtx.strokeText("LOS KAKA'S", 512, 712, 300);
+    aCtx.fillStyle = '#e6ecf5';
+    aCtx.fillText("LOS KAKA'S", 512, 712, 300);
+
+    // Subtle heat-press vinyl gloss on print areas (slightly smoother than fleece)
+    rCtx.textAlign = 'center';
+    rCtx.textBaseline = 'middle';
+    rCtx.fillStyle = '#8e8e8e';
+    rCtx.font = '900 76px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    rCtx.fillText(name.toUpperCase(), 512, 294, 356);
+    rCtx.font = '900 264px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    rCtx.fillText(number, 512, 522, 360);
+
+    aCtx.restore();
+
+    const set: PbrTextureSet = {
+      map: this.registerTexture(albedoC, true, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping),
+      normalMap: this.createNormalMapFromHeight(
+        heightC,
+        2.5,
+        THREE.RepeatWrapping,
+        THREE.ClampToEdgeWrapping
+      ),
+      roughnessMap: this.registerTexture(
+        roughC,
+        false,
+        THREE.RepeatWrapping,
+        THREE.ClampToEdgeWrapping
+      )
+    };
+    this.hoodies.set(cacheKey, set);
+    return set;
+  }
+
+  /**
+   * 512x512 realistic dark indigo denim PBR texture set (diffuse + Sobel normalMap + roughnessMap)
+   * with authentic 3x1 diagonal twill weave, warp slubbing, and amber outer seams.
+   */
+  public getDenimPbr(): PbrTextureSet {
+    if (this.denimPbr) return this.denimPbr;
+
+    const size = 512;
+    const { canvas: albedoC, ctx: aCtx } = createCanvas(size, size);
+    const { canvas: heightC, ctx: hCtx } = createCanvas(size, size);
+    const { canvas: roughC, ctx: rCtx } = createCanvas(size, size);
+    const rand = makeRng(61291);
+
+    // Rich dark indigo denim base
+    const baseGrad = aCtx.createLinearGradient(0, 0, size, 0);
+    baseGrad.addColorStop(0.0, '#182842');
+    baseGrad.addColorStop(0.28, '#233859');
+    baseGrad.addColorStop(0.5, '#294266');
+    baseGrad.addColorStop(0.72, '#213554');
+    baseGrad.addColorStop(1.0, '#182842');
+    aCtx.fillStyle = baseGrad;
+    aCtx.fillRect(0, 0, size, size);
+
+    hCtx.fillStyle = '#808080';
+    hCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = '#dedede'; // matte cotton denim ~0.87
+    rCtx.fillRect(0, 0, size, size);
+
+    // Classic 3x1 diagonal denim twill weave
+    aCtx.strokeStyle = 'rgba(130, 165, 210, 0.08)';
+    aCtx.lineWidth = 1.5;
+    hCtx.strokeStyle = 'rgba(182, 182, 182, 0.36)';
+    hCtx.lineWidth = 1.5;
+    for (let d = -size; d < size * 2; d += 5) {
+      aCtx.beginPath();
+      aCtx.moveTo(d, 0);
+      aCtx.lineTo(d + size, size);
+      aCtx.stroke();
+
+      hCtx.beginPath();
+      hCtx.moveTo(d, 0);
+      hCtx.lineTo(d + size, size);
+      hCtx.stroke();
+    }
+
+    // Subtle vertical indigo warp slub threads
+    for (let i = 0; i < 420; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const len = 18 + rand() * 70;
+      aCtx.fillStyle = rand() > 0.45 ? 'rgba(110, 148, 196, 0.09)' : 'rgba(8, 14, 24, 0.14)';
+      aCtx.fillRect(x, y, 2, len);
+      hCtx.fillStyle = rand() > 0.5 ? 'rgba(170,170,170,0.22)' : 'rgba(92,92,92,0.22)';
+      hCtx.fillRect(x, y, 2, len);
+    }
+
+    // Subtle knee/thigh denim whiskers & soft wash shading
+    for (const wy of [170, 260, 340]) {
+      const washGrad = aCtx.createRadialGradient(size * 0.5, wy, 12, size * 0.5, wy, 115);
+      washGrad.addColorStop(0, 'rgba(130, 164, 206, 0.10)');
+      washGrad.addColorStop(1, 'rgba(130, 164, 206, 0)');
+      aCtx.fillStyle = washGrad;
+      aCtx.fillRect(0, wy - 120, size, 240);
+    }
+
+    // Amber double-stitched outseam & inseam lines
+    for (const sx of [16, size - 18]) {
+      aCtx.fillStyle = 'rgba(8, 12, 20, 0.45)';
+      aCtx.fillRect(sx, 0, 3, size);
+      hCtx.fillStyle = '#363636';
+      hCtx.fillRect(sx, 0, 3, size);
+
+      aCtx.fillStyle = '#b57b2a';
+      for (let sy = 4; sy < size; sy += 12) {
+        aCtx.fillRect(sx - 5, sy, 2, 7);
+        aCtx.fillRect(sx + 5, sy, 2, 7);
+      }
+    }
+
+    this.denimPbr = {
+      map: this.registerTexture(albedoC, true, THREE.RepeatWrapping, THREE.RepeatWrapping, 1, 1),
+      normalMap: this.createNormalMapFromHeight(
+        heightC,
+        2.4,
+        THREE.RepeatWrapping,
+        THREE.RepeatWrapping,
+        1,
+        1
+      ),
+      roughnessMap: this.registerTexture(
+        roughC,
+        false,
+        THREE.RepeatWrapping,
+        THREE.RepeatWrapping,
+        1,
+        1
+      )
+    };
+    return this.denimPbr;
+  }
+
+  /**
+   * 1024x512 equirectangular classic football (soccer ball) PBR texture set:
+   * exact spherical icosahedron pentagons (black) + hexagons (off-white) with
+   * subtle gold/blaugrana athletic accents and stitched seam Sobel normalMap.
+   */
+  public getFootballTexture(): PbrTextureSet {
+    if (this.footballPbr) return this.footballPbr;
+
+    const w = 1024;
+    const h = 512;
+    const { canvas: albedoC, ctx: aCtx } = createCanvas(w, h);
+    const { canvas: heightC, ctx: hCtx } = createCanvas(w, h);
+    const { canvas: roughC, ctx: rCtx } = createCanvas(w, h);
+
+    const aImg = aCtx.createImageData(w, h);
+    const hImg = hCtx.createImageData(w, h);
+    const rImg = rCtx.createImageData(w, h);
+    const aDst = aImg.data;
+    const hDst = hImg.data;
+    const rDst = rImg.data;
+
+    // 12 unit icosahedron vertices (centers of the 12 classic black pentagons)
+    const phi = (1 + Math.sqrt(5)) * 0.5;
+    const invNorm = 1 / Math.hypot(1, phi);
+    const a = invNorm;
+    const b = phi * invNorm;
+    const verts: [number, number, number][] = [
+      [0, a, b], [0, -a, b], [0, a, -b], [0, -a, -b],
+      [a, b, 0], [-a, b, 0], [a, -b, 0], [-a, -b, 0],
+      [b, 0, a], [-b, 0, a], [b, 0, -a], [-b, 0, -a]
+    ];
+
+    for (let y = 0; y < h; y++) {
+      const v = (y + 0.5) / h;
+      const polar = v * Math.PI;
+      const sinP = Math.sin(polar);
+      const cosP = Math.cos(polar);
+
+      for (let x = 0; x < w; x++) {
+        const u = (x + 0.5) / w;
+        const azim = u * Math.PI * 2;
+        const nx = sinP * Math.cos(azim);
+        const ny = cosP;
+        const nz = sinP * Math.sin(azim);
+
+        let d1 = -2;
+        let d2 = -2;
+        let bestIdx = 0;
+        for (let k = 0; k < 12; k++) {
+          const dot = nx * verts[k][0] + ny * verts[k][1] + nz * verts[k][2];
+          if (dot > d1) {
+            d2 = d1;
+            d1 = dot;
+            bestIdx = k;
+          } else if (dot > d2) {
+            d2 = dot;
+          }
+        }
+
+        const idx = (y * w + x) << 2;
+        let r = 224;
+        let g = 230;
+        let bl = 238;
+        let hv = 192;
+        let rv = 94;
+
+        // Pentagon boundary & seam groove
+        if (d1 > 0.902) {
+          // Classic deep carbon-black pentagon with subtle gold/blaugrana inner border
+          if (d1 < 0.916) {
+            // Subtle Barça/gold inner piping inside black panels
+            if (bestIdx % 3 === 0) {
+              r = 228; g = 180; bl = 26; // gold
+            } else if (bestIdx % 3 === 1) {
+              r = 12; g = 86; bl = 166; // Barça blue
+            } else {
+              r = 168; g = 12; bl = 72; // Barça grana
+            }
+            hv = 175;
+            rv = 80;
+          } else {
+            r = 22; g = 26; bl = 34;
+            hv = 186;
+            rv = 112;
+          }
+        } else if (d1 > 0.890) {
+          // Stitched pentagon seam recess
+          r = 46; g = 50; bl = 58;
+          hv = 34;
+          rv = 185;
+        } else if (d1 - d2 < 0.022) {
+          // Hexagon-to-hexagon stitched seam recess
+          r = 84; g = 92; bl = 104;
+          hv = 42;
+          rv = 175;
+        } else if (d1 - d2 < 0.036 && (bestIdx % 2 === 0)) {
+          // Subtle golden athletic trim along select hex edges
+          r = 216; g = 172; bl = 36;
+          hv = 182;
+          rv = 86;
+        } else {
+          // Subtle leather grain variation on white hex panels
+          const grain = (((x * 13 + y * 29) ^ (x * 7)) & 7) - 3;
+          r = 220 + grain;
+          g = 226 + grain;
+          bl = 234 + grain;
+          hv = 194 + grain * 3;
+          rv = 92;
+        }
+
+        aDst[idx] = r;
+        aDst[idx + 1] = g;
+        aDst[idx + 2] = bl;
+        aDst[idx + 3] = 255;
+
+        hDst[idx] = hv;
+        hDst[idx + 1] = hv;
+        hDst[idx + 2] = hv;
+        hDst[idx + 3] = 255;
+
+        rDst[idx] = rv;
+        rDst[idx + 1] = rv;
+        rDst[idx + 2] = rv;
+        rDst[idx + 3] = 255;
+      }
+    }
+
+    aCtx.putImageData(aImg, 0, 0);
+    hCtx.putImageData(hImg, 0, 0);
+    rCtx.putImageData(rImg, 0, 0);
+
+    this.footballPbr = {
+      map: this.registerTexture(albedoC, true, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping),
+      normalMap: this.createNormalMapFromHeight(
+        heightC,
+        2.6,
+        THREE.RepeatWrapping,
+        THREE.ClampToEdgeWrapping
+      ),
+      roughnessMap: this.registerTexture(
+        roughC,
+        false,
+        THREE.RepeatWrapping,
+        THREE.ClampToEdgeWrapping
+      )
+    };
+    return this.footballPbr;
+  }
+
+  /**
+   * 1024x512 equirectangular professional indoor volleyball PBR texture set:
+   * vibrant yellow, royal blue, and crisp white curved swirl panels with dimpled
+   * synthetic leather micro-texture and recessed panel seams.
+   */
+  public getVolleyballTexture(): PbrTextureSet {
+    if (this.volleyballPbr) return this.volleyballPbr;
+
+    const w = 1024;
+    const h = 512;
+    const { canvas: albedoC, ctx: aCtx } = createCanvas(w, h);
+    const { canvas: heightC, ctx: hCtx } = createCanvas(w, h);
+    const { canvas: roughC, ctx: rCtx } = createCanvas(w, h);
+
+    const aImg = aCtx.createImageData(w, h);
+    const hImg = hCtx.createImageData(w, h);
+    const rImg = rCtx.createImageData(w, h);
+    const aDst = aImg.data;
+    const hDst = hImg.data;
+    const rDst = rImg.data;
+
+    for (let y = 0; y < h; y++) {
+      const v = (y + 0.5) / h;
+      const polar = v * Math.PI;
+      const sinP = Math.sin(polar);
+      const cosP = Math.cos(polar);
+
+      for (let x = 0; x < w; x++) {
+        const u = (x + 0.5) / w;
+        const azim = u * Math.PI * 2;
+        const nx = sinP * Math.cos(azim);
+        const ny = cosP;
+        const nz = sinP * Math.sin(azim);
+
+        // Curved pro-volleyball swirl wave field across the unit sphere
+        const swirl = azim + ny * 1.55 + Math.sin(azim * 2 + ny * 2.2) * 0.28;
+        const waveA = Math.sin(swirl * 2.0);
+        const waveB = Math.sin(ny * 3.1 + Math.cos(azim * 2.0) * 0.72);
+        const seamDistA = Math.abs(waveA);
+        const seamDistB = Math.abs(waveB);
+        const nearSeam = seamDistA < 0.055 || seamDistB < 0.065;
+
+        // Subtle pro dimple pattern
+        const dimple =
+          Math.sin(nx * 54) * Math.sin(ny * 54) * Math.sin(nz * 54) > 0.35 ? -18 : 6;
+
+        let r: number;
+        let g: number;
+        let bl: number;
+        let hv = 186 + dimple;
+        let rv = 108;
+
+        if (nearSeam) {
+          r = 28; g = 34; bl = 46;
+          hv = 36;
+          rv = 175;
+        } else if (waveA > 0 && waveB > -0.15) {
+          // Vibrant pro volleyball yellow
+          r = 238; g = 188; bl = 22;
+        } else if (waveA <= 0 && waveB < 0.25) {
+          // Deep royal volleyball blue
+          r = 14; g = 78; bl = 186;
+        } else {
+          // Clean pro white swoosh panel
+          r = 226; g = 232; bl = 240;
+        }
+
+        const idx = (y * w + x) << 2;
+        aDst[idx] = r;
+        aDst[idx + 1] = g;
+        aDst[idx + 2] = bl;
+        aDst[idx + 3] = 255;
+
+        const hc = Math.max(0, Math.min(255, hv));
+        hDst[idx] = hc;
+        hDst[idx + 1] = hc;
+        hDst[idx + 2] = hc;
+        hDst[idx + 3] = 255;
+
+        rDst[idx] = rv;
+        rDst[idx + 1] = rv;
+        rDst[idx + 2] = rv;
+        rDst[idx + 3] = 255;
+      }
+    }
+
+    aCtx.putImageData(aImg, 0, 0);
+    hCtx.putImageData(hImg, 0, 0);
+    rCtx.putImageData(rImg, 0, 0);
+
+    this.volleyballPbr = {
+      map: this.registerTexture(albedoC, true, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping),
+      normalMap: this.createNormalMapFromHeight(
+        heightC,
+        2.5,
+        THREE.RepeatWrapping,
+        THREE.ClampToEdgeWrapping
+      ),
+      roughnessMap: this.registerTexture(
+        roughC,
+        false,
+        THREE.RepeatWrapping,
+        THREE.ClampToEdgeWrapping
+      )
+    };
+    return this.volleyballPbr;
+  }
+
+  /**
+   * 512x128 crisp front LED destination matrix display for train windshields
+   * (e.g. "LOS KAKA'S", "CAMP NOU", "BARÇA EXPRESS").
+   */
+  public getTrainDestinationTexture(label: string): BillboardTextureSet {
+    const cached = this.trainDestinations.get(label);
+    if (cached) return cached;
+
+    const w = 512;
+    const h = 128;
+    const { canvas: albedoC, ctx: aCtx } = createCanvas(w, h);
+    const { canvas: emissiveC, ctx: eCtx } = createCanvas(w, h);
+
+    const drawBoard = (ctx: CanvasRenderingContext2D, isEmissive: boolean) => {
+      ctx.fillStyle = isEmissive ? '#04060a' : '#090d14';
+      ctx.fillRect(0, 0, w, h);
+
+      // Blaugrana end-cap LED indicator bars
+      ctx.fillStyle = '#004d98';
+      ctx.fillRect(10, 14, 16, h - 28);
+      ctx.fillStyle = '#a50044';
+      ctx.fillRect(w - 26, 14, 16, h - 28);
+
+      // Subtle bezel frame
+      ctx.strokeStyle = isEmissive ? '#261b08' : '#252c36';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, w - 6, h - 6);
+
+      // Sharp amber-gold LED destination lettering
+      ctx.save();
+      ctx.fillStyle = isEmissive ? '#f2b124' : '#f7c844';
+      ctx.shadowColor = '#d98a00';
+      ctx.shadowBlur = isEmissive ? 8 : 3;
+      ctx.font = '900 50px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, w / 2, h / 2 + 2, w - 76);
+      ctx.restore();
+
+      // LED matrix grid mask
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      for (let y = 0; y < h; y += 6) {
+        ctx.fillRect(0, y, w, 2);
+      }
+      for (let x = 0; x < w; x += 6) {
+        ctx.fillRect(x, 0, 1, h);
+      }
+    };
+
+    drawBoard(aCtx, false);
+    drawBoard(eCtx, true);
+
+    const set: BillboardTextureSet = {
+      map: this.registerTexture(albedoC, true, THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping),
+      emissiveMap: this.registerTexture(
+        emissiveC,
+        true,
+        THREE.ClampToEdgeWrapping,
+        THREE.ClampToEdgeWrapping
+      )
+    };
+    this.trainDestinations.set(label, set);
+    return set;
+  }
+
   public dispose(): void {
     for (const tex of this.trackedTextures) {
       tex.dispose();
@@ -1616,9 +2720,14 @@ export class TextureFactory {
     this.trainRoof = undefined;
     this.hvacGrille = undefined;
     this.avenueAsphalt = undefined;
+    this.denimPbr = undefined;
+    this.footballPbr = undefined;
+    this.volleyballPbr = undefined;
     this.glassTowers.clear();
     this.classicBuildings.clear();
     this.hazardBarriers.clear();
     this.billboards.clear();
+    this.hoodies.clear();
+    this.trainDestinations.clear();
   }
 }

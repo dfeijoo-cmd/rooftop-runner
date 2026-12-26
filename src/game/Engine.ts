@@ -112,18 +112,33 @@ export class Engine {
     this.particles = new ParticleSystem();
 
     // Core world & runner modules
+    const initialCharacter = Hud.loadSelectedCharacter();
     this.city = new CityScenery(this.textures);
     this.track = new TrackManager(this.textures);
-    this.player = new Player();
-    this.coins = new CoinManager(() => {
+    this.player = new Player(this.textures, initialCharacter);
+    this.coins = new CoinManager((points, label, type) => {
       if (this.state !== 'PLAYING') return;
-      this.runCoins += 1;
+      this.runCoins += points;
       this.audio.playCoin();
-      this.haptics.light();
       this.player.getCollectCenter(this.playerCenter);
       this.particles.emitCoinBurst(this.playerCenter);
+      if (points > 1) {
+        this.haptics.medium();
+        // Extra celebratory burst slightly elevated for +5 / +10 special collectibles
+        this.impactPos.set(
+          this.playerCenter.x,
+          this.playerCenter.y + 0.25,
+          this.playerCenter.z
+        );
+        this.particles.emitCoinBurst(this.impactPos);
+        if (label) {
+          this.hud.showCollectToast(label, type);
+        }
+      } else {
+        this.haptics.light();
+      }
       this.hud.updateScore(this.distance, this.runCoins);
-    });
+    }, this.textures);
 
     this.scene.add(this.city.group);
     this.scene.add(this.track.group);
@@ -148,8 +163,17 @@ export class Engine {
       onToggleMute: () => {
         const muted = this.audio.toggleMute();
         this.hud.setMuted(muted);
+      },
+      onSelectCharacter: (characterId) => {
+        this.player.setCharacter(characterId);
+        Hud.saveSelectedCharacter(characterId);
+        this.hud.setSelectedCharacter(characterId);
+        this.audio.unlock();
+        this.audio.playLaneChange();
+        this.haptics.light();
       }
     });
+    this.hud.setSelectedCharacter(initialCharacter);
     this.hud.setMuted(this.audio.isMuted());
     this.hud.setRecords(this.bestMeters, this.totalCoins);
     this.hud.setState('READY');

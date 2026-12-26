@@ -66,12 +66,14 @@ export class TrackManager {
   private nextCoinPatternId = 1;
   private furthestWaveZ = FIRST_WAVE_Z;
   private waveCounter = 0;
+  private trainDestinationCursor = 0;
 
   // Shared PBR materials
   private readonly trainBodyMat: THREE.MeshStandardMaterial;
   private readonly trainSideMat: THREE.MeshStandardMaterial;
   private readonly trainFrontMat: THREE.MeshStandardMaterial;
   private readonly trainWindshieldMat: THREE.MeshStandardMaterial;
+  private readonly trainDestinationMats: THREE.MeshStandardMaterial[] = [];
   private readonly trainRoofMat: THREE.MeshStandardMaterial;
   private readonly trainAcMat: THREE.MeshStandardMaterial;
   private readonly pantographMat: THREE.MeshStandardMaterial;
@@ -97,6 +99,8 @@ export class TrackManager {
   );
   private readonly noseBevelGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.08, 1.35, 0.28);
   private readonly windshieldGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.24, 1.06, 0.14);
+  private readonly ledHousingGeo = new THREE.BoxGeometry(1.74, 0.42, 0.14);
+  private readonly ledScreenGeo = new THREE.PlaneGeometry(1.62, 0.34);
   private readonly bumperGeo = new THREE.BoxGeometry(TRAIN_WIDTH + 0.04, 0.34, 0.34);
   private readonly acUnitGeo = new THREE.BoxGeometry(1.26, 0.22, 2.25);
   private readonly acRailGeo = new THREE.BoxGeometry(1.32, 0.06, 0.14);
@@ -186,6 +190,20 @@ export class TrackManager {
       roughness: 0.08,
       envMapIntensity: 1.05
     });
+    for (const label of ["LOS KAKA'S", 'CAMP NOU', 'BARÇA EXPRESS'] as const) {
+      const destTex = this.textures.getTrainDestinationTexture(label);
+      this.trainDestinationMats.push(
+        new THREE.MeshStandardMaterial({
+          map: destTex.map,
+          emissiveMap: destTex.emissiveMap,
+          emissive: new THREE.Color(0xffffff),
+          emissiveIntensity: 1.35,
+          roughness: 0.28,
+          metalness: 0.15,
+          envMapIntensity: 0.35
+        })
+      );
+    }
     this.trainRoofMat = new THREE.MeshStandardMaterial({
       map: trainRoofPbr.map,
       normalMap: trainRoofPbr.normalMap,
@@ -481,6 +499,22 @@ export class TrackManager {
       windshield.castShadow = true;
       windshield.receiveShadow = true;
       group.add(windshield);
+
+      // Front LED destination display above windshield cycling LOS KAKA'S / CAMP NOU / BARÇA EXPRESS
+      const destMat =
+        this.trainDestinationMats[this.trainDestinationCursor % this.trainDestinationMats.length];
+      this.trainDestinationCursor++;
+
+      const ledHousing = new THREE.Mesh(this.ledHousingGeo, this.metalFrameMat);
+      ledHousing.position.set(0, 2.74, frontFaceZ + 0.04);
+      ledHousing.rotation.x = -0.1;
+      ledHousing.castShadow = true;
+      group.add(ledHousing);
+
+      const ledScreen = new THREE.Mesh(this.ledScreenGeo, destMat);
+      ledScreen.position.set(0, 2.74, frontFaceZ + 0.115);
+      ledScreen.rotation.x = -0.1;
+      group.add(ledScreen);
 
       const bumper = new THREE.Mesh(this.bumperGeo, this.metalFrameMat);
       bumper.position.set(0, 0.24, frontFaceZ + 0.14);

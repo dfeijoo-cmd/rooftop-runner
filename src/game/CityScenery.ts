@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TextureFactory } from './TextureFactory';
+import { LED_BILLBOARD_COUNT, TextureFactory } from './TextureFactory';
 
 const AVENUE_Y = -8;
 const BLOCK_LENGTH = 32;
@@ -29,6 +29,10 @@ export class CityScenery {
   private readonly waterRoofGeo = new THREE.ConeGeometry(1.28, 0.72, 14);
   private readonly waterLegGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.4, 6);
   private readonly beaconGeo = new THREE.SphereGeometry(0.24, 10, 10);
+  private readonly stadiumMastGeo = new THREE.CylinderGeometry(0.14, 0.2, 6.2, 8);
+  private readonly stadiumHeadGeo = new THREE.BoxGeometry(2.6, 0.95, 0.42);
+  private readonly stadiumLampGeo = new THREE.PlaneGeometry(2.3, 0.68);
+  private readonly stadiumBeamGeo = new THREE.ConeGeometry(3.2, 18.0, 14, 1, true);
 
   // Avenue props (strictly at lower avenue sidewalk level, never rising near viaduct)
   private readonly poleGeo = new THREE.CylinderGeometry(0.09, 0.13, 5.4, 8);
@@ -55,6 +59,8 @@ export class CityScenery {
   private readonly glassTowerMats: THREE.MeshStandardMaterial[] = [];
   private readonly classicBuildingMats: THREE.MeshStandardMaterial[] = [];
   private readonly billboardMats: THREE.MeshStandardMaterial[] = [];
+  private readonly stadiumLampMat: THREE.MeshStandardMaterial;
+  private readonly stadiumBeamMat: THREE.MeshBasicMaterial;
   private readonly rooftopMat: THREE.MeshStandardMaterial;
   private readonly corniceMat: THREE.MeshStandardMaterial;
   private readonly darkMetalMat: THREE.MeshStandardMaterial;
@@ -78,6 +84,9 @@ export class CityScenery {
   constructor(textures?: TextureFactory) {
     this.textures = textures ?? new TextureFactory(4);
     this.wheelGeo.rotateZ(Math.PI / 2);
+    // Point stadium floodlight beam outward from light head
+    this.stadiumBeamGeo.translate(0, -9.0, 0);
+    this.stadiumBeamGeo.rotateX(Math.PI / 2);
 
     // Style 1: Dark graphite/bronze curtain-wall towers with warm street-level vitrinas
     for (let v = 0; v < 3; v++) {
@@ -117,8 +126,9 @@ export class CityScenery {
       );
     }
 
-    // 4 Giant LED billboards calibrated to emissiveIntensity 0.85 (crisp, vibrant, never blinding)
-    for (let i = 0; i < 4; i++) {
+    // 6 Giant LED billboards (Los Kaka's, Barça, Pizzas & Burgers, Voley & Fútbol)
+    // Calibrated to emissiveIntensity 0.85 so colors stay vivid and never overexpose
+    for (let i = 0; i < LED_BILLBOARD_COUNT; i++) {
       const bb = this.textures.getLedBillboard(i);
       this.billboardMats.push(
         new THREE.MeshStandardMaterial({
@@ -132,6 +142,23 @@ export class CityScenery {
         })
       );
     }
+
+    // Subtle rooftop stadium floodlight emitter & whisper-soft atmospheric sky cone
+    this.stadiumLampMat = new THREE.MeshStandardMaterial({
+      color: 0xe6f0ff,
+      emissive: 0xc8e0ff,
+      emissiveIntensity: 1.65,
+      roughness: 0.2,
+      metalness: 0.1
+    });
+    this.stadiumBeamMat = new THREE.MeshBasicMaterial({
+      color: 0x9ec5ff,
+      transparent: true,
+      opacity: 0.042,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
 
     const roadPbr = this.textures.getAvenueAsphaltPbr();
     this.roadMat = new THREE.MeshStandardMaterial({
@@ -317,6 +344,41 @@ export class CityScenery {
     parent.add(wt);
   }
 
+  private addRooftopStadiumLights(
+    parent: THREE.Group,
+    x: number,
+    roofY: number,
+    z: number,
+    side: -1 | 1
+  ): void {
+    const rig = new THREE.Group();
+    rig.position.set(x, roofY, z);
+
+    const mast = new THREE.Mesh(this.stadiumMastGeo, this.darkMetalMat);
+    mast.position.y = 3.1;
+    rig.add(mast);
+
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 6.2, 0);
+    // Angle toward the track corridor & upward dusk sky
+    headGroup.rotation.y = side > 0 ? -Math.PI / 2 - 0.18 : Math.PI / 2 + 0.18;
+    headGroup.rotation.x = -0.32;
+
+    const housing = new THREE.Mesh(this.stadiumHeadGeo, this.darkMetalMat);
+    headGroup.add(housing);
+
+    const lampFace = new THREE.Mesh(this.stadiumLampGeo, this.stadiumLampMat);
+    lampFace.position.z = 0.22;
+    headGroup.add(lampFace);
+
+    const skyBeam = new THREE.Mesh(this.stadiumBeamGeo, this.stadiumBeamMat);
+    skyBeam.position.z = 0.25;
+    headGroup.add(skyBeam);
+
+    rig.add(headGroup);
+    parent.add(rig);
+  }
+
   private buildAvenueAndCity(): void {
     const roadGeo = new THREE.PlaneGeometry(21.6, BLOCK_LENGTH);
     roadGeo.rotateX(-Math.PI / 2);
@@ -444,6 +506,17 @@ export class CityScenery {
           block.add(mast);
         }
 
+        // Subtle stadium floodlight rigs on select rooftops (high-contrast evening arena feel)
+        if ((i + (side > 0 ? 1 : 0)) % 3 === 1) {
+          this.addRooftopStadiumLights(
+            block,
+            side * 14.4,
+            roofY1 + 0.3,
+            z1 + 3.8,
+            side
+          );
+        }
+
         // --- Building 2 (z = +8.5) ---
         const w2 = 10.5 + ((i + 1) % 2) * 2.1;
         const d2 = 13.8;
@@ -492,30 +565,31 @@ export class CityScenery {
         bgTower.position.set(side * 31, AVENUE_Y + hBg * 0.5, 0);
         block.add(bgTower);
 
-        // Giant LED billboards with steel frames & crisp readability (emissiveIntensity 0.85)
-        // Block 1 (first visible ahead) prominently showcases KAKA'S EDITION & RUN THE ROOFTOPS
-        if ((i + (side > 0 ? 0 : 1)) % 2 === 1 || i === 1) {
-          const bbIdx = i === 1 ? (side < 0 ? 0 : 1) : (i * 2 + (side > 0 ? 1 : 0)) % this.billboardMats.length;
-          const bbMat = this.billboardMats[bbIdx];
+        // Giant LED billboards distributed evenly across both canyon sides (all 6 Kaka's/Barça designs)
+        const facadeBbIdx = (i * 2 + (side < 0 ? 0 : 1)) % this.billboardMats.length;
+        const heroBbIdx = (i * 2 + (side < 0 ? 2 : 3)) % this.billboardMats.length;
+        const facadeBbMat = this.billboardMats[facadeBbIdx];
+        const heroBbMat = this.billboardMats[heroBbIdx];
 
-          // Facade-mounted parallel LED board flush against closer canyon buildings
-          const bx = side * 13.0;
-          const by = 5.4 + (i % 3) * 1.8;
-          const bz = side > 0 ? -7.5 : 8.5;
+        // Facade-mounted parallel LED board flush against canyon buildings
+        const bx = side * 13.0;
+        const by = 5.4 + (i % 3) * 1.6;
+        const bz = side > 0 ? -7.5 : 8.5;
 
-          const frame = new THREE.Mesh(this.unitBoxGeo, this.darkMetalMat);
-          frame.scale.set(0.4, 4.5, 8.6);
-          frame.position.set(bx, by, bz);
-          block.add(frame);
+        const frame = new THREE.Mesh(this.unitBoxGeo, this.darkMetalMat);
+        frame.scale.set(0.4, 4.5, 8.6);
+        frame.position.set(bx, by, bz);
+        block.add(frame);
 
-          const screen = new THREE.Mesh(this.billboardGeo, bbMat);
-          screen.position.set(bx - side * 0.24, by, bz);
-          screen.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-          block.add(screen);
+        const screen = new THREE.Mesh(this.billboardGeo, facadeBbMat);
+        screen.position.set(bx - side * 0.24, by, bz);
+        screen.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+        block.add(screen);
 
-          // Angled hero billboard turned toward the player camera for crisp readability
-          const faceScreen = new THREE.Mesh(this.billboardGeo, bbMat);
-          faceScreen.position.set(side * 11.2, 8.8 + (i % 2) * 1.6, bz + 5.2);
+        // Angled hero billboard turned toward the chase camera on alternating blocks + opening vista
+        if ((i + (side > 0 ? 0 : 1)) % 2 === 1 || i === 1 || i === 2) {
+          const faceScreen = new THREE.Mesh(this.billboardGeo, heroBbMat);
+          faceScreen.position.set(side * 11.2, 8.8 + (i % 2) * 1.5, bz + 5.2);
           faceScreen.rotation.y = side > 0 ? -0.46 : 0.46;
           block.add(faceScreen);
 
