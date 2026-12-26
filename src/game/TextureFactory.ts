@@ -568,64 +568,95 @@ export class TextureFactory {
       rCtx.lineWidth = 8;
       rCtx.strokeRect(dx, 136, dw, 810);
 
-      // Door polarized window (#0b0f14, roughness 0.08 -> #141414)
-      aCtx.fillStyle = '#0b0f14';
+      // Door polarized window with subtle lit cabin interior
+      aCtx.fillStyle = '#1b2c3e';
       aCtx.fillRect(dx + 12, 206, dw - 24, 304);
       hCtx.fillStyle = '#383838';
       hCtx.fillRect(dx + 12, 206, dw - 24, 304);
-      rCtx.fillStyle = '#141414';
+      rCtx.fillStyle = '#1c1c1c';
       rCtx.fillRect(dx + 12, 206, dw - 24, 304);
+
+      const doorGlow = eCtx.createLinearGradient(dx + 12, 206, dx + 12, 510);
+      doorGlow.addColorStop(0.0, '#78b8e8');
+      doorGlow.addColorStop(0.45, '#2b4d6e');
+      doorGlow.addColorStop(1.0, '#0f1c2b');
+      eCtx.fillStyle = doorGlow;
+      eCtx.fillRect(dx + 16, 214, dw - 32, 286);
 
       // Subtle door LED indicator
       eCtx.fillStyle = '#229ec9';
       eCtx.fillRect(dx + dw / 2 - 7, 154, 14, 8);
 
-      // Two wide panoramic passenger windows per bay
+      // Two wide panoramic passenger windows per bay with clearly visible warm/cool cabin interiors
       for (let wp = 0; wp < 2; wp++) {
         const wx = bx + 104 + wp * 72;
         const wy = 198;
         const ww = 62;
         const wh = 336;
+        const warmCabin = (i + wp) % 2 === 0;
 
-        // Dark rubber frame
-        aCtx.fillStyle = '#070a0e';
-        aCtx.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
+        // Crisp metallic + rubber window frame
+        aCtx.fillStyle = '#6c7788';
+        aCtx.fillRect(wx - 6, wy - 6, ww + 12, wh + 12);
+        aCtx.fillStyle = '#0c1118';
+        aCtx.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
         hCtx.fillStyle = '#262626';
         hCtx.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
-        rCtx.fillStyle = '#c4c4c4';
-        rCtx.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
+        rCtx.fillStyle = '#a8a8a8';
+        rCtx.fillRect(wx - 6, wy - 6, ww + 12, wh + 12);
 
-        // Almost-black reflective glass (#0b0f14)
-        const glassGrad = aCtx.createLinearGradient(wx, wy, wx + ww, wy + wh);
-        glassGrad.addColorStop(0.0, '#101720');
-        glassGrad.addColorStop(0.45, '#0b0f14');
-        glassGrad.addColorStop(1.0, '#070a0e');
+        // Tinted glass showing warm amber or cool transit-blue interior depth
+        const glassGrad = aCtx.createLinearGradient(wx, wy, wx, wy + wh);
+        if (warmCabin) {
+          glassGrad.addColorStop(0.0, '#ffe0a8');
+          glassGrad.addColorStop(0.24, '#b88246');
+          glassGrad.addColorStop(0.65, '#3b2c1e');
+          glassGrad.addColorStop(1.0, '#181410');
+        } else {
+          glassGrad.addColorStop(0.0, '#b8e2ff');
+          glassGrad.addColorStop(0.24, '#4e83b0');
+          glassGrad.addColorStop(0.65, '#1d3247');
+          glassGrad.addColorStop(1.0, '#0f1822');
+        }
         aCtx.fillStyle = glassGrad;
         aCtx.fillRect(wx, wy, ww, wh);
 
-        // Very subtle cool sky diagonal sheen
-        aCtx.fillStyle = 'rgba(130, 175, 220, 0.09)';
+        // Interior overhead handrail silhouette & seat backs for realism
+        aCtx.fillStyle = 'rgba(10, 14, 20, 0.55)';
+        aCtx.fillRect(wx + 2, wy + 72, ww - 4, 8);
+        aCtx.fillRect(wx + 8, wy + wh - 86, ww - 16, 48);
+
+        // Clean diagonal glass reflection highlight
+        aCtx.fillStyle = 'rgba(210, 235, 255, 0.16)';
         aCtx.beginPath();
         aCtx.moveTo(wx, wy);
-        aCtx.lineTo(wx + ww * 0.48, wy);
-        aCtx.lineTo(wx + ww * 0.1, wy + wh);
+        aCtx.lineTo(wx + ww * 0.52, wy);
+        aCtx.lineTo(wx + ww * 0.12, wy + wh);
         aCtx.lineTo(wx, wy + wh);
         aCtx.closePath();
         aCtx.fill();
 
-        // Low roughness (0.08 -> 20) to reflect clean blue sky
-        rCtx.fillStyle = '#141414';
+        // Low roughness for reflective window glass
+        rCtx.fillStyle = '#181818';
         rCtx.fillRect(wx, wy, ww, wh);
 
-        // Controlled warm interior cabin light visible in select windows
-        if ((i + wp) % 2 === 0) {
-          const cabGrad = eCtx.createLinearGradient(wx, wy, wx, wy + wh);
-          cabGrad.addColorStop(0, '#c99752');
-          cabGrad.addColorStop(0.35, '#473116');
-          cabGrad.addColorStop(1, '#120c06');
-          eCtx.fillStyle = cabGrad;
-          eCtx.fillRect(wx + 5, wy + 10, ww - 10, wh - 28);
+        // Visible warm amber / cool transit-blue cabin emissive illumination
+        const cabGrad = eCtx.createLinearGradient(wx, wy, wx, wy + wh);
+        if (warmCabin) {
+          cabGrad.addColorStop(0.0, '#ffd891');
+          cabGrad.addColorStop(0.32, '#a86e2e');
+          cabGrad.addColorStop(0.75, '#3a2410');
+          cabGrad.addColorStop(1.0, '#140c06');
+        } else {
+          cabGrad.addColorStop(0.0, '#a2dcff');
+          cabGrad.addColorStop(0.32, '#3d79ad');
+          cabGrad.addColorStop(0.75, '#162f48');
+          cabGrad.addColorStop(1.0, '#0a1520');
         }
+        eCtx.fillStyle = cabGrad;
+        eCtx.fillRect(wx + 4, wy + 6, ww - 8, wh - 16);
+        eCtx.fillStyle = '#080c12';
+        eCtx.fillRect(wx + 4, wy + 72, ww - 8, 8);
       }
     }
 
@@ -2284,48 +2315,50 @@ export class TextureFactory {
     aCtx.textAlign = 'center';
     aCtx.textBaseline = 'middle';
 
-    // Subtle matte athletic back nameplate shadow behind text for striped jerseys
+    // Subtle matte athletic back nameplate backing behind text for striped jerseys
     if (style === 'carlos') {
-      aCtx.fillStyle = 'rgba(8, 18, 38, 0.52)';
-      aCtx.fillRect(318, 224, 388, 524);
-      aCtx.strokeStyle = 'rgba(237, 187, 0, 0.55)';
+      aCtx.fillStyle = 'rgba(6, 14, 32, 0.62)';
+      aCtx.fillRect(264, 218, 496, 566);
+      aCtx.strokeStyle = 'rgba(237, 187, 0, 0.65)';
       aCtx.lineWidth = 4;
-      aCtx.strokeRect(318, 224, 388, 524);
+      aCtx.strokeRect(264, 218, 496, 566);
     }
 
-    // Large crisp player NAME across upper-mid back (clearly below draped hood)
-    aCtx.font = '900 76px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    // 2x LARGER, ULTRA-CRISP player NAME across upper-mid back in pure white + thick black stroke
+    const upperName = name.toUpperCase();
+    aCtx.font = '900 148px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     aCtx.lineJoin = 'round';
-    aCtx.lineWidth = 14;
-    aCtx.strokeStyle = palette.textStroke;
-    aCtx.strokeText(name.toUpperCase(), 512, 294, 356);
-    aCtx.fillStyle = palette.textFill;
-    aCtx.fillText(name.toUpperCase(), 512, 294, 356);
+    aCtx.miterLimit = 2;
+    aCtx.lineWidth = 28;
+    aCtx.strokeStyle = '#000000';
+    aCtx.strokeText(upperName, 512, 330, 466);
+    aCtx.fillStyle = '#ffffff';
+    aCtx.fillText(upperName, 512, 330, 466);
 
-    // Huge crisp DORSAL NUMBER across center back
-    aCtx.font = '900 264px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    aCtx.lineWidth = 22;
-    aCtx.strokeStyle = palette.textStroke;
-    aCtx.strokeText(number, 512, 522, 360);
+    // Huge crisp DORSAL NUMBER directly below the name
+    aCtx.font = '900 248px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    aCtx.lineWidth = 24;
+    aCtx.strokeStyle = '#000000';
+    aCtx.strokeText(number, 512, 566, 370);
     aCtx.fillStyle = palette.textFill;
-    aCtx.fillText(number, 512, 522, 360);
+    aCtx.fillText(number, 512, 566, 370);
 
-    // Crisp vinyl print inner highlight & lower crew tag
-    aCtx.font = '900 32px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    aCtx.lineWidth = 6;
-    aCtx.strokeStyle = palette.textStroke;
-    aCtx.strokeText("LOS KAKA'S", 512, 712, 300);
-    aCtx.fillStyle = '#e6ecf5';
-    aCtx.fillText("LOS KAKA'S", 512, 712, 300);
+    // Crisp lower crew tag
+    aCtx.font = '900 34px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    aCtx.lineWidth = 8;
+    aCtx.strokeStyle = '#000000';
+    aCtx.strokeText("LOS KAKA'S", 512, 748, 320);
+    aCtx.fillStyle = '#ffffff';
+    aCtx.fillText("LOS KAKA'S", 512, 748, 320);
 
     // Subtle heat-press vinyl gloss on print areas (slightly smoother than fleece)
     rCtx.textAlign = 'center';
     rCtx.textBaseline = 'middle';
     rCtx.fillStyle = '#8e8e8e';
-    rCtx.font = '900 76px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    rCtx.fillText(name.toUpperCase(), 512, 294, 356);
-    rCtx.font = '900 264px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    rCtx.fillText(number, 512, 522, 360);
+    rCtx.font = '900 148px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    rCtx.fillText(upperName, 512, 330, 466);
+    rCtx.font = '900 248px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    rCtx.fillText(number, 512, 566, 370);
 
     aCtx.restore();
 

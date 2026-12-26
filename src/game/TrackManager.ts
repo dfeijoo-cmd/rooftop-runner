@@ -24,7 +24,7 @@ const WAVE_SPACING_MIN = 22;
 const WAVE_SPACING_MAX = 28;
 const SPAWN_HORIZON_Z = -185;
 
-type ObstacleKind = 'train' | 'ramp_train' | 'low_barrier' | 'high_barrier';
+type ObstacleKind = 'train' | 'ramp_train' | 'moving_train' | 'low_barrier' | 'high_barrier';
 
 interface ActiveObstacle {
   kind: ObstacleKind;
@@ -32,6 +32,7 @@ interface ActiveObstacle {
   group: THREE.Group;
   length: number;
   hasRamp: boolean;
+  extraSpeed: number;
 }
 
 export interface CoinSpawnPattern {
@@ -58,6 +59,7 @@ export class TrackManager {
   private readonly pools: Record<ObstacleKind, THREE.Group[]> = {
     train: [],
     ramp_train: [],
+    moving_train: [],
     low_barrier: [],
     high_barrier: []
   };
@@ -73,16 +75,20 @@ export class TrackManager {
 
   // Shared PBR materials
   private readonly trainBodyMat: THREE.MeshStandardMaterial;
+  private readonly trainSideMat: THREE.MeshStandardMaterial;
   private readonly trainWindshieldMat: THREE.MeshStandardMaterial;
   private readonly trainDestinationMats: THREE.MeshStandardMaterial[] = [];
   private readonly trainRoofMat: THREE.MeshStandardMaterial;
+  private readonly trainRoofTrimMat: THREE.MeshStandardMaterial;
   private readonly trainAcMat: THREE.MeshStandardMaterial;
   private readonly pantographMat: THREE.MeshStandardMaterial;
   private readonly barcaBlueMat: THREE.MeshStandardMaterial;
   private readonly barcaGranaMat: THREE.MeshStandardMaterial;
   private readonly barcaGoldMat: THREE.MeshStandardMaterial;
   private readonly headlightMat: THREE.MeshStandardMaterial;
+  private readonly movingHeadlightMat: THREE.MeshStandardMaterial;
   private readonly headlightConeMat: THREE.MeshBasicMaterial;
+  private readonly movingHeadlightConeMat: THREE.MeshBasicMaterial;
   private readonly taillightMat: THREE.MeshStandardMaterial;
   private readonly rampMat: THREE.MeshStandardMaterial;
   private readonly lowBarrierStripeMat: THREE.MeshStandardMaterial;
@@ -101,10 +107,9 @@ export class TrackManager {
     0.16,
     TRAIN_LENGTH - 0.14
   );
-  private readonly sideWindowStripGeo = new THREE.BoxGeometry(0.04, 0.92, TRAIN_LENGTH - 1.1);
-  private readonly sideStripeBlueGeo = new THREE.BoxGeometry(0.035, 0.24, TRAIN_LENGTH - 0.34);
-  private readonly sideStripeGranaGeo = new THREE.BoxGeometry(0.035, 0.24, TRAIN_LENGTH - 0.34);
-  private readonly sideStripeGoldGeo = new THREE.BoxGeometry(0.04, 0.055, TRAIN_LENGTH - 0.3);
+  private readonly sideStripeBlueGeo = new THREE.BoxGeometry(0.035, 0.2, TRAIN_LENGTH - 0.34);
+  private readonly sideStripeGranaGeo = new THREE.BoxGeometry(0.035, 0.2, TRAIN_LENGTH - 0.34);
+  private readonly sideStripeGoldGeo = new THREE.BoxGeometry(0.04, 0.05, TRAIN_LENGTH - 0.3);
   private readonly noseStripeBlueGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.02, 0.22, 0.04);
   private readonly noseStripeGranaGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.02, 0.22, 0.04);
   private readonly noseStripeGoldGeo = new THREE.BoxGeometry(TRAIN_WIDTH, 0.05, 0.045);
@@ -115,11 +120,12 @@ export class TrackManager {
   private readonly bumperGeo = new THREE.BoxGeometry(TRAIN_WIDTH + 0.04, 0.34, 0.34);
   private readonly acUnitGeo = new THREE.BoxGeometry(1.26, 0.22, 2.25);
   private readonly acRailGeo = new THREE.BoxGeometry(1.32, 0.06, 0.14);
-  private readonly roofProfileGeo = new THREE.BoxGeometry(0.07, 0.07, TRAIN_LENGTH - 0.7);
+  private readonly roofProfileGeo = new THREE.BoxGeometry(0.09, 0.08, TRAIN_LENGTH - 0.4);
   private readonly pantoBarGeo = new THREE.CylinderGeometry(0.028, 0.028, 1.25, 8);
   private readonly pantoShoeGeo = new THREE.BoxGeometry(1.35, 0.05, 0.16);
   private readonly headlightGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.09, 14);
   private readonly headlightConeGeo = new THREE.ConeGeometry(0.95, 5.2, 16, 1, true);
+  private readonly movingHeadlightConeGeo = new THREE.ConeGeometry(1.35, 9.4, 16, 1, true);
   private readonly rampGeo = new THREE.BufferGeometry();
 
   constructor(textures?: TextureFactory) {
@@ -128,6 +134,8 @@ export class TrackManager {
     // Point volumetric headlight cone forward along +z toward the player
     this.headlightConeGeo.translate(0, -2.6, 0);
     this.headlightConeGeo.rotateX(-Math.PI / 2);
+    this.movingHeadlightConeGeo.translate(0, -4.7, 0);
+    this.movingHeadlightConeGeo.rotateX(-Math.PI / 2);
 
     // Triangular prism ramp geometry sloped from z = +RAMP_LENGTH (y=0) to z = 0 (y=TRAIN_ROOF_Y)
     const hw = (TRAIN_WIDTH - 0.12) / 2;
@@ -157,21 +165,35 @@ export class TrackManager {
     this.rampGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     this.rampGeo.computeVertexNormals();
 
-    // Real CC0 photographic PBR textures (Poly Haven metal & concrete) + procedural signs/barriers
+    // Real CC0 photographic PBR textures (Poly Haven metal & concrete) + illuminated cabin side panels
     const realMetalBody = this.textures.getRealMetalPbr(2, 1);
     const realMetalRoof = this.textures.getRealMetalPbr(1, 4);
+    const trainSidePbr = this.textures.getTrainSidePbr();
     const hvacGrillePbr = this.textures.getHvacGrillePbr();
     const yellowBarrierPbr = this.textures.getHazardBarrierPbr('yellow');
     const redBarrierPbr = this.textures.getHazardBarrierPbr('red');
 
     this.trainBodyMat = new THREE.MeshStandardMaterial({
-      color: 0x454d58,
+      color: 0x56606e,
       map: realMetalBody.map,
       normalMap: realMetalBody.normalMap,
       normalScale: new THREE.Vector2(1.0, 1.0),
       roughnessMap: realMetalBody.roughnessMap,
-      metalness: 0.8,
-      roughness: 0.38,
+      metalness: 0.74,
+      roughness: 0.36,
+      envMapIntensity: 0.95
+    });
+    // Train side material with clearly lit warm amber / cool blue passenger windows & defined frames
+    this.trainSideMat = new THREE.MeshStandardMaterial({
+      map: trainSidePbr.map,
+      normalMap: trainSidePbr.normalMap,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughnessMap: trainSidePbr.roughnessMap,
+      emissiveMap: trainSidePbr.emissiveMap,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 1.05,
+      metalness: 0.52,
+      roughness: 0.36,
       envMapIntensity: 0.95
     });
     this.barcaBlueMat = new THREE.MeshStandardMaterial({
@@ -199,9 +221,11 @@ export class TrackManager {
       envMapIntensity: 1.0
     });
     this.trainWindshieldMat = new THREE.MeshStandardMaterial({
-      color: 0x0b0f14,
-      metalness: 0.85,
-      roughness: 0.08,
+      color: 0x162436,
+      emissive: 0x1b3452,
+      emissiveIntensity: 0.38,
+      metalness: 0.78,
+      roughness: 0.12,
       envMapIntensity: 1.15
     });
     for (const label of ["LOS KAKA'S", 'CAMP NOU', 'BARÇA EXPRESS'] as const) {
@@ -218,15 +242,22 @@ export class TrackManager {
         })
       );
     }
+    // High-contrast clean brushed steel roof so walkable train tops stand out clearly
     this.trainRoofMat = new THREE.MeshStandardMaterial({
-      color: 0x4c5460,
+      color: 0x7b8796,
       map: realMetalRoof.map,
       normalMap: realMetalRoof.normalMap,
       normalScale: new THREE.Vector2(1.05, 1.05),
       roughnessMap: realMetalRoof.roughnessMap,
-      metalness: 0.78,
-      roughness: 0.42,
-      envMapIntensity: 0.9
+      metalness: 0.72,
+      roughness: 0.38,
+      envMapIntensity: 1.0
+    });
+    this.trainRoofTrimMat = new THREE.MeshStandardMaterial({
+      color: 0xc8d2de,
+      metalness: 0.84,
+      roughness: 0.26,
+      envMapIntensity: 1.05
     });
     this.trainAcMat = new THREE.MeshStandardMaterial({
       map: hvacGrillePbr.map,
@@ -249,14 +280,29 @@ export class TrackManager {
     this.headlightMat = new THREE.MeshStandardMaterial({
       color: 0xfff5db,
       emissive: 0xffe2a6,
-      emissiveIntensity: 2.2,
+      emissiveIntensity: 1.9,
       roughness: 0.14,
+      metalness: 0.1
+    });
+    this.movingHeadlightMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xfff2c2,
+      emissiveIntensity: 2.8,
+      roughness: 0.1,
       metalness: 0.1
     });
     this.headlightConeMat = new THREE.MeshBasicMaterial({
       color: 0xffe6b0,
       transparent: true,
-      opacity: 0.12,
+      opacity: 0.11,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    this.movingHeadlightConeMat = new THREE.MeshBasicMaterial({
+      color: 0xfff2c4,
+      transparent: true,
+      opacity: 0.22,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide
@@ -272,10 +318,10 @@ export class TrackManager {
       normalMap: realMetalRoof.normalMap,
       normalScale: new THREE.Vector2(1.1, 1.1),
       roughnessMap: realMetalRoof.roughnessMap,
-      color: 0x545c66,
-      metalness: 0.76,
-      roughness: 0.44,
-      envMapIntensity: 0.85
+      color: 0x6c7785,
+      metalness: 0.74,
+      roughness: 0.4,
+      envMapIntensity: 0.9
     });
     this.lowBarrierStripeMat = new THREE.MeshStandardMaterial({
       map: yellowBarrierPbr.map,
@@ -481,8 +527,9 @@ export class TrackManager {
   }
 
   private prewarmPools(): void {
-    for (let i = 0; i < 6; i++) this.pools.train.push(this.createTrainMesh(false));
-    for (let i = 0; i < 4; i++) this.pools.ramp_train.push(this.createTrainMesh(true));
+    for (let i = 0; i < 6; i++) this.pools.train.push(this.createTrainMesh(false, false));
+    for (let i = 0; i < 4; i++) this.pools.ramp_train.push(this.createTrainMesh(true, false));
+    for (let i = 0; i < 4; i++) this.pools.moving_train.push(this.createTrainMesh(false, true));
     for (let i = 0; i < 6; i++) this.pools.low_barrier.push(this.createLowBarrierMesh());
     for (let i = 0; i < 5; i++) this.pools.high_barrier.push(this.createHighBarrierMesh());
   }
@@ -544,7 +591,7 @@ export class TrackManager {
     trainGroup.add(instance);
   }
 
-  private createTrainMesh(withRamp: boolean): THREE.Group {
+  private createTrainMesh(withRamp: boolean, isMoving = false): THREE.Group {
     const group = new THREE.Group();
     group.visible = false;
 
@@ -552,10 +599,10 @@ export class TrackManager {
     hullGroup.name = 'proceduralHull';
     group.add(hullGroup);
 
-    // Real photographic dark metal hull + corrugated metal roof
+    // Illuminated passenger cabin side panels (+x/-x) + brushed steel roof & nose/rear
     const sideMaterials: THREE.Material[] = [
-      this.trainBodyMat, // +x right
-      this.trainBodyMat, // -x left
+      this.trainSideMat, // +x right (lit warm/cool cabin windows)
+      this.trainSideMat, // -x left (lit warm/cool cabin windows)
       this.trainRoofMat, // +y top
       this.trainBodyMat, // -y bottom
       this.trainBodyMat, // +z front facing player
@@ -568,47 +615,43 @@ export class TrackManager {
     body.receiveShadow = true;
     hullGroup.add(body);
 
-    // Reflective dark polarized side window bands & metallic Blaugrana livery along both sides
+    // Crisp metallic Blaugrana side livery trim beneath illuminated passenger windows
     const halfW = TRAIN_WIDTH / 2;
     for (const side of [-1, 1] as const) {
-      const winBand = new THREE.Mesh(this.sideWindowStripGeo, this.trainWindshieldMat);
-      winBand.position.set(side * (halfW + 0.004), 2.02, 0);
-      hullGroup.add(winBand);
-
       const topGold = new THREE.Mesh(this.sideStripeGoldGeo, this.barcaGoldMat);
-      topGold.position.set(side * (halfW + 0.008), 1.37, 0);
+      topGold.position.set(side * (halfW + 0.008), 1.24, 0);
       hullGroup.add(topGold);
 
       const blueStripe = new THREE.Mesh(this.sideStripeBlueGeo, this.barcaBlueMat);
-      blueStripe.position.set(side * (halfW + 0.008), 1.22, 0);
+      blueStripe.position.set(side * (halfW + 0.008), 1.11, 0);
       hullGroup.add(blueStripe);
 
       const granaStripe = new THREE.Mesh(this.sideStripeGranaGeo, this.barcaGranaMat);
-      granaStripe.position.set(side * (halfW + 0.008), 0.98, 0);
+      granaStripe.position.set(side * (halfW + 0.008), 0.91, 0);
       hullGroup.add(granaStripe);
 
       const botGold = new THREE.Mesh(this.sideStripeGoldGeo, this.barcaGoldMat);
-      botGold.position.set(side * (halfW + 0.008), 0.83, 0);
+      botGold.position.set(side * (halfW + 0.008), 0.78, 0);
       hullGroup.add(botGold);
     }
 
-    // Corrugated walkable dark gunmetal roof flush at y = TRAIN_ROOF_Y (3.2)
+    // High-contrast walkable brushed-steel roof flush at y = TRAIN_ROOF_Y (3.2)
     const roof = new THREE.Mesh(this.trainRoofGeo, this.trainRoofMat);
     roof.position.y = TRAIN_ROOF_Y - 0.08;
     roof.castShadow = true;
     roof.receiveShadow = true;
     hullGroup.add(roof);
 
-    // Low-profile metallic roof edge trim rails along left & right sides
-    for (const rx of [-0.94, 0.94]) {
-      const profileRail = new THREE.Mesh(this.roofProfileGeo, this.metalFrameMat);
-      profileRail.position.set(rx, TRAIN_ROOF_Y + 0.035, 0);
+    // Well-defined bright metallic roof edge border rails along left & right sides
+    for (const rx of [-0.96, 0.96]) {
+      const profileRail = new THREE.Mesh(this.roofProfileGeo, this.trainRoofTrimMat);
+      profileRail.position.set(rx, TRAIN_ROOF_Y + 0.04, 0);
       profileRail.castShadow = true;
       profileRail.receiveShadow = true;
       hullGroup.add(profileRail);
     }
 
-    // Aerodynamic beveled nose, Blaugrana front stripe, dark tinted windshield & front LED display (+z)
+    // Aerodynamic beveled nose, Blaugrana front stripe, tinted windshield & front LED display (+z)
     const frontFaceZ = (TRAIN_LENGTH - 0.24) / 2;
     if (!withRamp) {
       const noseLower = new THREE.Mesh(this.noseBevelGeo, this.trainBodyMat);
@@ -661,6 +704,16 @@ export class TrackManager {
       bumper.castShadow = true;
       bumper.receiveShadow = true;
       hullGroup.add(bumper);
+
+      // Moving express trains also sport an illuminated roof warning beacon bar
+      if (isMoving) {
+        const roofBeacon = new THREE.Mesh(
+          new THREE.BoxGeometry(1.1, 0.12, 0.22),
+          this.warningBeaconMat
+        );
+        roofBeacon.position.set(0, TRAIN_ROOF_Y + 0.08, frontFaceZ - 0.55);
+        hullGroup.add(roofBeacon);
+      }
     }
 
     // Rear bumper skirt
@@ -706,17 +759,20 @@ export class TrackManager {
     shoe.castShadow = true;
     hullGroup.add(shoe);
 
-    // Controlled Bloom LED headlights + subtle additive light cones (opacity 0.12)
+    // Headlights (extra-bright long beams on oncoming moving trains)
     const lampZ = frontFaceZ + (withRamp ? 0.04 : 0.23);
+    const activeHeadlightMat = isMoving ? this.movingHeadlightMat : this.headlightMat;
+    const activeConeGeo = isMoving ? this.movingHeadlightConeGeo : this.headlightConeGeo;
+    const activeConeMat = isMoving ? this.movingHeadlightConeMat : this.headlightConeMat;
     for (const hx of [-0.62, 0.62]) {
-      const lamp = new THREE.Mesh(this.headlightGeo, this.headlightMat);
+      const lamp = new THREE.Mesh(this.headlightGeo, activeHeadlightMat);
       lamp.position.set(hx, 0.82, lampZ);
       hullGroup.add(lamp);
 
       if (!withRamp) {
-        const cone = new THREE.Mesh(this.headlightConeGeo, this.headlightConeMat);
+        const cone = new THREE.Mesh(activeConeGeo, activeConeMat);
         cone.position.set(hx, 0.78, lampZ + 0.06);
-        cone.rotation.x = 0.08;
+        cone.rotation.x = 0.07;
         hullGroup.add(cone);
       }
 
@@ -834,8 +890,9 @@ export class TrackManager {
     if (pool.length > 0) {
       return pool.pop()!;
     }
-    if (kind === 'train') return this.createTrainMesh(false);
-    if (kind === 'ramp_train') return this.createTrainMesh(true);
+    if (kind === 'train') return this.createTrainMesh(false, false);
+    if (kind === 'ramp_train') return this.createTrainMesh(true, false);
+    if (kind === 'moving_train') return this.createTrainMesh(false, true);
     if (kind === 'low_barrier') return this.createLowBarrierMesh();
     return this.createHighBarrierMesh();
   }
@@ -845,18 +902,31 @@ export class TrackManager {
     this.pools[obs.kind].push(obs.group);
   }
 
+  private isLaneClearForMovingTrain(lane: LaneIndex, z: number): boolean {
+    for (const obs of this.activeObstacles) {
+      if (obs.lane !== lane) continue;
+      // Avoid clipping into stationary obstacles ahead in the same lane
+      if (obs.group.position.z > z - 28 && obs.group.position.z < z + 86) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   private spawnObstacle(kind: ObstacleKind, lane: LaneIndex, z: number): void {
     const group = this.acquire(kind);
     group.position.set(lane * LANE_WIDTH, 0, z);
     group.visible = true;
 
-    const isTrain = kind === 'train' || kind === 'ramp_train';
+    const isTrain = kind === 'train' || kind === 'ramp_train' || kind === 'moving_train';
+    const extraSpeed = kind === 'moving_train' ? 12 + Math.random() * 4 : 0;
     this.activeObstacles.push({
       kind,
       lane,
       group,
       length: isTrain ? TRAIN_LENGTH : 0.45,
-      hasRamp: kind === 'ramp_train'
+      hasRamp: kind === 'ramp_train',
+      extraSpeed
     });
   }
 
@@ -899,35 +969,67 @@ export class TrackManager {
       return;
     }
 
-    if (roll < 0.32) {
-      // Climbable ramp train with coins on its roof + barrier in another lane
+    if (roll < 0.28) {
+      // Oncoming MOVING train with bright headlights + climbable ramp train or high barrier + free lane
+      if (this.isLaneClearForMovingTrain(primaryLane, z - 16)) {
+        this.spawnObstacle('moving_train', primaryLane, z - 16);
+      } else {
+        this.spawnObstacle('train', primaryLane, z);
+      }
+      if (Math.random() < 0.55) {
+        this.spawnObstacle('high_barrier', secondaryLane, z + 1);
+      } else {
+        this.spawnObstacle('ramp_train', secondaryLane, z);
+        this.pushCoinPattern('train_roof', secondaryLane, z + 4.4, 5, 1.9, ROOF_COIN_Y);
+      }
+      this.pushCoinPattern('line', freeLane, z + 4, 6, 2.1, GROUND_COIN_Y);
+    } else if (roll < 0.52) {
+      // Climbable ramp train with coins on its roof + low barrier in another lane
       this.spawnObstacle('ramp_train', primaryLane, z);
       this.pushCoinPattern('train_roof', primaryLane, z + 4.4, 6, 1.9, ROOF_COIN_Y);
       this.spawnObstacle('low_barrier', secondaryLane, z + 1);
       this.pushCoinPattern('line', freeLane, z + 3, 5, 2.2, GROUND_COIN_Y);
-    } else if (roll < 0.62) {
-      // Two parallel trains (one solid, one ramp) + safe lane with coins
+    } else if (roll < 0.74) {
+      // Parked train + high barrier (must slide) + safe lane with coins
       this.spawnObstacle('train', primaryLane, z);
       this.pushCoinPattern('train_roof', primaryLane, z + 4.5, 6, 1.85, ROOF_COIN_Y);
-      if (Math.random() < 0.65) {
-        this.spawnObstacle('high_barrier', secondaryLane, z + 2);
-      } else {
-        this.spawnObstacle('ramp_train', secondaryLane, z);
-      }
+      this.spawnObstacle('high_barrier', secondaryLane, z + 2);
       this.pushCoinPattern('line', freeLane, z + 4.5, 7, 2.1, GROUND_COIN_Y);
-    } else if (roll < 0.82) {
-      // Jump & slide rhythm combo
+    } else if (roll < 0.9) {
+      // Jump & slide rhythm combo + optional oncoming moving train in 3rd lane? Keep 1 lane clear!
       this.spawnObstacle('low_barrier', primaryLane, z);
       this.pushCoinPattern('arc', primaryLane, z + 5.2, 5, 2.6, GROUND_COIN_Y, 2.7);
       this.spawnObstacle('high_barrier', secondaryLane, z);
       this.pushCoinPattern('line', freeLane, z + 4, 6, 2.2, GROUND_COIN_Y);
     } else {
-      // Single centered train obstacle with coins on roof & flanking jump barrier
+      // Ramp train + moving train oncoming in adjacent lane + jumpable low barrier
       this.spawnObstacle('ramp_train', primaryLane, z);
       this.pushCoinPattern('train_roof', primaryLane, z + 4.2, 5, 2.1, ROOF_COIN_Y);
+      if (this.isLaneClearForMovingTrain(secondaryLane, z - 18)) {
+        this.spawnObstacle('moving_train', secondaryLane, z - 18);
+      }
       this.spawnObstacle('low_barrier', freeLane, z + 1);
       this.pushCoinPattern('arc', freeLane, z + 6.2, 5, 2.6, GROUND_COIN_Y, 2.65);
     }
+  }
+
+  /**
+   * Clears obstacles overlapping or right around the given player Z coordinate
+   * (used when Shield absorbs an impact so the struck obstacle disappears cleanly).
+   */
+  public clearObstaclesNearPlayer(z: number): number {
+    let cleared = 0;
+    for (let i = this.activeObstacles.length - 1; i >= 0; i--) {
+      const obs = this.activeObstacles[i];
+      const oz = obs.group.position.z;
+      const halfLen = obs.length * 0.5 + (obs.hasRamp ? RAMP_LENGTH : 0);
+      if (oz + halfLen >= z - 14 && oz - obs.length * 0.5 <= z + 10) {
+        this.release(obs);
+        this.activeObstacles.splice(i, 1);
+        cleared++;
+      }
+    }
+    return cleared;
   }
 
   public update(dt: number, speed: number): void {
@@ -941,10 +1043,10 @@ export class TrackManager {
       }
     }
 
-    // Move active obstacles & recycle behind camera
+    // Move active obstacles (moving trains advance extra 12-16 u/s toward the player)
     for (let i = this.activeObstacles.length - 1; i >= 0; i--) {
       const obs = this.activeObstacles[i];
-      obs.group.position.z += dz;
+      obs.group.position.z += (speed + obs.extraSpeed) * dt;
       if (obs.group.position.z - obs.length > OBSTACLE_RECYCLE_Z) {
         this.release(obs);
         this.activeObstacles.splice(i, 1);
@@ -998,7 +1100,7 @@ export class TrackManager {
         continue;
       }
 
-      // Train or ramp_train
+      // Parked train, ramp_train, or oncoming moving_train (all have walkable roofs!)
       const halfW = TRAIN_WIDTH / 2 - 0.08;
       const overlapX = bounds.maxX > ox - halfW && bounds.minX < ox + halfW;
       if (!overlapX) continue;

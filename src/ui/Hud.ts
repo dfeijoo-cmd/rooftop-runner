@@ -1,12 +1,20 @@
 import {
   KAKAS_ROSTER,
   STORAGE_CHARACTER_KEY,
+  getCharacterProfile,
   resolveCharacterId,
   type KakaCharacterId
 } from '../game/Player';
-import type { CollectibleType } from '../game/CoinManager';
+import type { CollectibleType, PowerUpType } from '../game/CoinManager';
 
 export type GameState = 'READY' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
+export type ToastVariant = CollectibleType | 'fever' | 'powerup' | 'cheer' | 'zone';
+
+export interface ActivePowerUpHudItem {
+  readonly type: PowerUpType;
+  readonly remainingRatio: number; // 0..1 (1 for shield)
+  readonly label: string;
+}
 
 export const STORAGE_BEST_M_KEY = 'rooftop_runner_best_m';
 export const STORAGE_TOTAL_COINS_KEY = 'rooftop_runner_total_coins';
@@ -38,6 +46,20 @@ const ICON_SOUND_OFF =
   '<line x1="23" y1="9" x2="17" y2="15"/>' +
   '<line x1="17" y1="9" x2="23" y2="15"/>' +
   '</svg>';
+
+const POWERUP_ICONS: Record<PowerUpType, string> = {
+  magnet: '🧲',
+  shield: '🛡️',
+  superjump: '👟',
+  jetpack: '🚀'
+};
+
+const POWERUP_COLORS: Record<PowerUpType, string> = {
+  magnet: '#ef4444',
+  shield: '#38bdf8',
+  superjump: '#f5c418',
+  jetpack: '#fb923c'
+};
 
 const ULTRA_HUD_STYLE_ID = 'hud-ultra-kakas-style';
 
@@ -177,12 +199,28 @@ const ULTRA_HUD_CSS = `
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
-  margin: 0 0 12px;
+  margin: 0 0 7px;
   padding: 5px;
   border-radius: 14px;
   background: rgba(8, 12, 22, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+}
+
+.hud-roster-passive {
+  margin: 0 0 11px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(10, 16, 30, 0.78);
+  border: 1px solid rgba(245, 196, 24, 0.34);
+  font-size: clamp(11px, 3vw, 12.5px);
+  font-weight: 700;
+  color: #fef3c7;
+  letter-spacing: 0.015em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
 .hud-roster-chip {
@@ -253,9 +291,172 @@ const ULTRA_HUD_CSS = `
   color: rgba(248, 250, 252, 0.9);
 }
 
+/* Gameplay HUD header stack (topbar + active character pill + Fever x2 bar + Power-Up timers) */
+.hud-top-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.hud-top-stack.hidden {
+  opacity: 0;
+  transform: translateY(-10px);
+  pointer-events: none;
+}
+
+.hud-left {
+  flex-wrap: wrap;
+  gap: 7px !important;
+}
+
+.hud-char-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: rgba(10, 16, 30, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-left: 4px solid #c41828;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.hud-char-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f5c418;
+  box-shadow: 0 0 8px rgba(245, 196, 24, 0.8);
+}
+
+.hud-char-num {
+  color: #f5c418;
+}
+
+.hud-sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.hud-fever-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(9, 14, 26, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
+  min-width: 158px;
+  max-width: 224px;
+  flex: 1 1 auto;
+}
+
+.hud-fever-wrap.active {
+  border-color: #f5c418;
+  background: linear-gradient(90deg, rgba(0, 77, 152, 0.88), rgba(165, 0, 68, 0.88));
+  box-shadow: 0 0 18px rgba(245, 196, 24, 0.65);
+  animation: hudFeverPulse 0.75s ease-in-out infinite;
+}
+
+.hud-fever-label {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #f8fafc;
+  white-space: nowrap;
+}
+
+.hud-fever-track {
+  flex: 1 1 auto;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.hud-fever-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #004d98 0%, #a50044 55%, #f5c418 100%);
+  transition: width 0.1s linear;
+}
+
+.hud-fever-wrap.active .hud-fever-fill {
+  background: linear-gradient(90deg, #fef08a 0%, #f5c418 50%, #ff6a00 100%);
+}
+
+.hud-fever-mult {
+  font-size: 11px;
+  font-weight: 900;
+  color: #f5c418;
+  letter-spacing: 0.02em;
+}
+
+.hud-powerup-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hud-pu-pill {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 64px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: rgba(10, 16, 30, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+}
+
+.hud-pu-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.hud-pu-bar {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.hud-pu-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.08s linear;
+}
+
 .hud-toast-layer {
   position: fixed;
-  top: calc(74px + var(--safe-top));
+  top: calc(108px + var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -273,7 +474,7 @@ const ULTRA_HUD_CSS = `
   gap: 6px;
   padding: 6px 16px;
   border-radius: 999px;
-  font-size: clamp(14px, 4vw, 17px);
+  font-size: clamp(13.5px, 3.8vw, 16.5px);
   font-weight: 900;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -283,7 +484,7 @@ const ULTRA_HUD_CSS = `
   background: rgba(15, 23, 42, 0.88);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5), 0 0 16px rgba(245, 196, 24, 0.42);
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
-  animation: hudToastFloat 0.95s cubic-bezier(0.2, 0.9, 0.25, 1) forwards;
+  animation: hudToastFloat 0.98s cubic-bezier(0.2, 0.9, 0.25, 1) forwards;
   will-change: transform, opacity;
 }
 
@@ -305,6 +506,37 @@ const ULTRA_HUD_CSS = `
 .hud-collect-toast.toast-volleyball {
   background: linear-gradient(135deg, rgba(11, 78, 181, 0.94), rgba(217, 158, 0, 0.94));
   border-color: #fef08a;
+}
+
+.hud-collect-toast.toast-fever {
+  background: linear-gradient(135deg, rgba(0, 77, 152, 0.96), rgba(165, 0, 68, 0.96), rgba(230, 140, 0, 0.96));
+  border-color: #fef08a;
+  font-size: clamp(15px, 4.4vw, 19px);
+}
+
+.hud-collect-toast.toast-powerup {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.95), rgba(29, 78, 216, 0.95));
+  border-color: #7dd3fc;
+}
+
+.hud-collect-toast.toast-cheer {
+  background: linear-gradient(135deg, rgba(165, 0, 68, 0.95), rgba(0, 77, 152, 0.95));
+  border-color: #f5c418;
+}
+
+.hud-collect-toast.toast-zone {
+  background: rgba(9, 14, 28, 0.9);
+  border-color: #94a3b8;
+  font-size: clamp(12.5px, 3.4vw, 14.5px);
+}
+
+@keyframes hudFeverPulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.03);
+  }
 }
 
 @keyframes hudToastFloat {
@@ -338,27 +570,40 @@ const ULTRA_HUD_CSS = `
 }
 `;
 
-function formatToastText(label: string, variant?: CollectibleType): string {
-  if (variant === 'pizza') return '+5 🍕 PIZZA';
-  if (variant === 'burger') return '+5 🍔 BURGER';
-  if (variant === 'football') return '+10 ⚽ BARÇA';
-  if (variant === 'volleyball') return '+10 🏐 VOLEY';
+function formatToastText(label: string, variant?: ToastVariant): string {
+  if (variant === 'pizza') return label.includes('🍕') ? label : `🍕 ${label}`;
+  if (variant === 'burger') return label.includes('🍔') ? label : `🍔 ${label}`;
+  if (variant === 'football') return label.includes('⚽') ? label : `⚽ ${label}`;
+  if (variant === 'volleyball') return label.includes('🏐') ? label : `🏐 ${label}`;
   return label;
 }
 
 export class Hud {
   private readonly styleEl: HTMLStyleElement | null;
   private readonly root: HTMLDivElement;
+  private readonly topStack: HTMLDivElement;
   private readonly topbar: HTMLDivElement;
   private readonly toastLayer: HTMLDivElement;
   private readonly distanceEl: HTMLSpanElement;
   private readonly coinsEl: HTMLSpanElement;
+  private readonly charPillEl: HTMLDivElement;
+  private readonly charNameEl: HTMLSpanElement;
+  private readonly charNumEl: HTMLSpanElement;
+  private readonly feverWrapEl: HTMLDivElement;
+  private readonly feverLabelEl: HTMLSpanElement;
+  private readonly feverFillEl: HTMLDivElement;
+  private readonly powerUpRowEl: HTMLDivElement;
+  private readonly powerUpNodes = new Map<
+    PowerUpType,
+    { el: HTMLDivElement; fill: HTMLDivElement; label: HTMLSpanElement }
+  >();
   private readonly pauseBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
 
   private readonly startModal: HTMLDivElement;
   private readonly startBestEl: HTMLElement;
   private readonly startTotalCoinsEl: HTMLElement;
+  private readonly rosterPassiveEl: HTMLDivElement;
   private readonly rosterChips = new Map<KakaCharacterId, HTMLButtonElement>();
 
   private readonly pauseModal: HTMLDivElement;
@@ -371,7 +616,7 @@ export class Hud {
   private readonly goTotalCoinsEl: HTMLElement;
 
   constructor(container: HTMLElement, callbacks: HudCallbacks) {
-    // Inject crisp portada, roster bar & floating toast styles without modifying index.html
+    // Inject crisp portada, roster bar, Fever x2 & power-up styles without modifying index.html
     let injected: HTMLStyleElement | null = null;
     if (!document.getElementById(ULTRA_HUD_STYLE_ID)) {
       injected = document.createElement('style');
@@ -384,9 +629,12 @@ export class Hud {
     this.root = document.createElement('div');
     this.root.className = 'hud-root';
 
-    // Top bar (left: pause + mute + distance, right: coins counter)
+    this.topStack = document.createElement('div');
+    this.topStack.className = 'hud-top-stack hidden';
+
+    // Top bar (left: pause + mute + distance + active Kaka's pill, right: coins counter)
     this.topbar = document.createElement('div');
-    this.topbar.className = 'hud-topbar hidden';
+    this.topbar.className = 'hud-topbar';
 
     const leftGroup = document.createElement('div');
     leftGroup.className = 'hud-left';
@@ -422,7 +670,19 @@ export class Hud {
     distanceUnit.textContent = 'm';
     distancePill.append(this.distanceEl, distanceUnit);
 
-    leftGroup.append(this.pauseBtn, this.muteBtn, distancePill);
+    // Permanent compact active-character badge during PLAYING (e.g. "KITO #10")
+    this.charPillEl = document.createElement('div');
+    this.charPillEl.className = 'hud-char-pill';
+    const charDot = document.createElement('span');
+    charDot.className = 'hud-char-dot';
+    this.charNameEl = document.createElement('span');
+    this.charNameEl.textContent = 'KITO';
+    this.charNumEl = document.createElement('span');
+    this.charNumEl.className = 'hud-char-num';
+    this.charNumEl.textContent = '#10';
+    this.charPillEl.append(charDot, this.charNameEl, this.charNumEl);
+
+    leftGroup.append(this.pauseBtn, this.muteBtn, distancePill, this.charPillEl);
 
     const coinsPill = document.createElement('div');
     coinsPill.className = 'hud-pill';
@@ -439,14 +699,67 @@ export class Hud {
 
     this.topbar.append(leftGroup, coinsPill);
 
-    // Top-center non-blocking floating toast container for bonus collectibles
+    // Sub-row: Compact FIEBRE KAKA'S (x2) gauge + Active Power-Up icons with remaining timers
+    const subRow = document.createElement('div');
+    subRow.className = 'hud-sub-row';
+
+    this.feverWrapEl = document.createElement('div');
+    this.feverWrapEl.className = 'hud-fever-wrap';
+    this.feverLabelEl = document.createElement('span');
+    this.feverLabelEl.className = 'hud-fever-label';
+    this.feverLabelEl.textContent = "FIEBRE KAKA'S";
+    const feverTrack = document.createElement('div');
+    feverTrack.className = 'hud-fever-track';
+    this.feverFillEl = document.createElement('div');
+    this.feverFillEl.className = 'hud-fever-fill';
+    feverTrack.append(this.feverFillEl);
+    const feverMult = document.createElement('span');
+    feverMult.className = 'hud-fever-mult';
+    feverMult.textContent = 'x2';
+    this.feverWrapEl.append(this.feverLabelEl, feverTrack, feverMult);
+
+    this.powerUpRowEl = document.createElement('div');
+    this.powerUpRowEl.className = 'hud-powerup-row';
+
+    // Prebuild compact timer badges for all 4 Power-Ups (zero per-frame DOM creation!)
+    for (const type of ['magnet', 'shield', 'superjump', 'jetpack'] as const) {
+      const pill = document.createElement('div');
+      pill.className = 'hud-pu-pill';
+      pill.style.display = 'none';
+      pill.style.borderColor = POWERUP_COLORS[type];
+
+      const top = document.createElement('div');
+      top.className = 'hud-pu-top';
+      const iconSpan = document.createElement('span');
+      iconSpan.textContent = POWERUP_ICONS[type];
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = type.toUpperCase();
+      top.append(iconSpan, labelSpan);
+
+      const bar = document.createElement('div');
+      bar.className = 'hud-pu-bar';
+      const fill = document.createElement('div');
+      fill.className = 'hud-pu-fill';
+      fill.style.background = POWERUP_COLORS[type];
+      fill.style.width = '100%';
+      bar.append(fill);
+
+      pill.append(top, bar);
+      this.powerUpRowEl.append(pill);
+      this.powerUpNodes.set(type, { el: pill, fill, label: labelSpan });
+    }
+
+    subRow.append(this.feverWrapEl, this.powerUpRowEl);
+    this.topStack.append(this.topbar, subRow);
+
+    // Top-center non-blocking floating toast container for bonus collectibles, power-ups & cheers
     this.toastLayer = document.createElement('div');
     this.toastLayer.className = 'hud-toast-layer';
     this.toastLayer.setAttribute('aria-live', 'polite');
 
-    this.root.append(this.topbar, this.toastLayer);
+    this.root.append(this.topStack, this.toastLayer);
 
-    // Start overlay (READY) — ROOFTOP SURFERS + giant diagonal KAKA'S EDITION + Los Kaka's selector
+    // Start overlay (READY) — ROOFTOP SURFERS + giant diagonal KAKA'S EDITION + Los Kaka's selector + passive
     this.startModal = document.createElement('div');
     this.startModal.className = 'hud-modal-backdrop start-mode';
 
@@ -477,12 +790,14 @@ export class Hud {
         <div class="hud-roster-bar" role="group" aria-label="Elegir corredor de Los Kaka's">
           ${rosterChipsHtml}
         </div>
+        <div id="hud-roster-passive" class="hud-roster-passive"></div>
         <button id="hud-start-btn" type="button" class="hud-btn hud-btn-primary">JUGAR</button>
         <p class="hud-hint">Desliza o usa flechas · Espacio para saltar · P para pausar</p>
       </div>
     `;
     this.startBestEl = this.startModal.querySelector('#hud-start-best')!;
     this.startTotalCoinsEl = this.startModal.querySelector('#hud-start-coins')!;
+    this.rosterPassiveEl = this.startModal.querySelector('#hud-roster-passive')!;
 
     this.startModal.querySelectorAll<HTMLButtonElement>('.hud-roster-chip').forEach((chip) => {
       const charId = resolveCharacterId(chip.dataset.characterId);
@@ -601,15 +916,47 @@ export class Hud {
   }
 
   public setSelectedCharacter(id: string): void {
-    const resolved = resolveCharacterId(id);
+    const profile = getCharacterProfile(id);
     this.rosterChips.forEach((chip, chipId) => {
-      const active = chipId === resolved;
+      const active = chipId === profile.id;
       chip.classList.toggle('active', active);
       chip.setAttribute('aria-pressed', String(active));
     });
+
+    // Update 1-line passive ability caption on READY selector
+    this.rosterPassiveEl.textContent = `⚡ ${profile.passive}`;
+
+    // Update permanent PLAYING character identity pill
+    this.charNameEl.textContent = profile.name;
+    this.charNumEl.textContent = `#${profile.number}`;
+    this.charPillEl.style.borderLeftColor = profile.chipAccent;
   }
 
-  public showCollectToast(label: string, variant?: CollectibleType): void {
+  public updateFever(progress: number, isActive: boolean): void {
+    const pct = Math.max(0, Math.min(100, Math.round(progress * 100)));
+    this.feverFillEl.style.width = `${pct}%`;
+    this.feverWrapEl.classList.toggle('active', isActive);
+    this.feverLabelEl.textContent = isActive ? '¡FIEBRE!' : "FIEBRE KAKA'S";
+  }
+
+  public updatePowerUps(items: readonly ActivePowerUpHudItem[]): void {
+    const seen = new Set<PowerUpType>();
+    for (const item of items) {
+      seen.add(item.type);
+      const node = this.powerUpNodes.get(item.type);
+      if (!node) continue;
+      node.el.style.display = 'inline-flex';
+      node.label.textContent = item.label;
+      node.fill.style.width = `${Math.max(0, Math.min(100, Math.round(item.remainingRatio * 100)))}%`;
+    }
+    this.powerUpNodes.forEach((node, type) => {
+      if (!seen.has(type)) {
+        node.el.style.display = 'none';
+      }
+    });
+  }
+
+  public showCollectToast(label: string, variant?: ToastVariant): void {
     const toast = document.createElement('div');
     const variantClass =
       variant && variant !== 'coin' ? ` toast-${variant}` : '';
@@ -652,7 +999,7 @@ export class Hud {
   }
 
   public setState(state: GameState): void {
-    this.topbar.classList.toggle('hidden', state === 'READY');
+    this.topStack.classList.toggle('hidden', state === 'READY');
     this.pauseBtn.disabled = state !== 'PLAYING';
     this.startModal.classList.toggle('hidden', state !== 'READY');
     this.pauseModal.classList.toggle('hidden', state !== 'PAUSED');

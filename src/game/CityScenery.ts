@@ -6,7 +6,17 @@ const AVENUE_Y = -8;
 const BLOCK_LENGTH = 32;
 const BLOCK_COUNT = 8;
 const RECYCLE_Z = 34;
-const VEHICLE_POOL_SIZE = 20;
+const VEHICLE_POOL_SIZE = 24;
+const BIOME_CYCLE_LENGTH = 650;
+
+export type CityBiome = 'avenue' | 'tunnel' | 'bridge';
+
+export function getBiomeForDistance(distance: number): CityBiome {
+  const d = ((distance % BIOME_CYCLE_LENGTH) + BIOME_CYCLE_LENGTH) % BIOME_CYCLE_LENGTH;
+  if (d < 250) return 'avenue';
+  if (d < 400) return 'tunnel';
+  return 'bridge';
+}
 
 interface TrafficVehicle {
   group: THREE.Group;
@@ -16,20 +26,31 @@ interface TrafficVehicle {
   isCar: boolean;
 }
 
+interface CityBlockSlot {
+  root: THREE.Group;
+  avenue: THREE.Group;
+  tunnel: THREE.Group;
+  bridge: THREE.Group;
+  biome: CityBiome;
+}
+
 export class CityScenery {
   public readonly group = new THREE.Group();
 
   private readonly textures: TextureFactory;
   private readonly roadSegments: THREE.Group[] = [];
-  private readonly cityBlocks: THREE.Group[] = [];
+  private readonly cityBlocks: CityBlockSlot[] = [];
   private readonly vehicles: TrafficVehicle[] = [];
   private customCarTemplate: THREE.Group | null = null;
+  private currentBiome: CityBiome = 'avenue';
 
   // Shared geometries
   private readonly unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
   private readonly billboardGeo = new THREE.PlaneGeometry(8.2, 4.1);
   private readonly roadCenterLineGeo = new THREE.PlaneGeometry(0.18, BLOCK_LENGTH);
   private readonly roadDashLineGeo = new THREE.PlaneGeometry(0.16, 2.8);
+  private readonly crosswalkStripeGeo = new THREE.PlaneGeometry(0.82, 3.2);
+  private readonly shopfrontGeo = new THREE.PlaneGeometry(5.6, 3.1);
   private readonly waterTankGeo = new THREE.CylinderGeometry(1.15, 1.15, 2.2, 14);
   private readonly waterRoofGeo = new THREE.ConeGeometry(1.28, 0.72, 14);
   private readonly waterLegGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.4, 6);
@@ -64,6 +85,13 @@ export class CityScenery {
   private readonly glassTowerMats: THREE.MeshStandardMaterial[] = [];
   private readonly classicBuildingMats: THREE.MeshStandardMaterial[] = [];
   private readonly billboardMats: THREE.MeshStandardMaterial[] = [];
+  private readonly shopfrontMats: THREE.MeshStandardMaterial[] = [];
+  private readonly tunnelWallMat: THREE.MeshStandardMaterial;
+  private readonly tunnelRibMat: THREE.MeshStandardMaterial;
+  private readonly tunnelLedBlueMat: THREE.MeshStandardMaterial;
+  private readonly tunnelLedGranaMat: THREE.MeshStandardMaterial;
+  private readonly bridgeSteelMat: THREE.MeshStandardMaterial;
+  private readonly bridgeCableMat: THREE.MeshStandardMaterial;
   private readonly stadiumLampMat: THREE.MeshStandardMaterial;
   private readonly stadiumBeamMat: THREE.MeshBasicMaterial;
   private readonly rooftopMat: THREE.MeshStandardMaterial;
@@ -93,6 +121,7 @@ export class CityScenery {
     this.wheelGeo.rotateZ(Math.PI / 2);
     this.roadCenterLineGeo.rotateX(-Math.PI / 2);
     this.roadDashLineGeo.rotateX(-Math.PI / 2);
+    this.crosswalkStripeGeo.rotateX(-Math.PI / 2);
     // Point stadium floodlight beam outward from light head
     this.stadiumBeamGeo.translate(0, -9.0, 0);
     this.stadiumBeamGeo.rotateX(Math.PI / 2);
@@ -337,6 +366,83 @@ export class CityScenery {
       new THREE.MeshStandardMaterial({ color: 0x1d4d6e, roughness: 0.3, metalness: 0.58, envMapIntensity: 0.8 })
     ];
 
+    // Illuminated avenue shopfront vitrines (warm cafe gold, transit cyan, blaugrana accents)
+    this.shopfrontMats = [
+      new THREE.MeshStandardMaterial({
+        color: 0xffdf9e,
+        emissive: 0xffb347,
+        emissiveIntensity: 1.25,
+        roughness: 0.22,
+        metalness: 0.1
+      }),
+      new THREE.MeshStandardMaterial({
+        color: 0xbce6ff,
+        emissive: 0x4ba8e8,
+        emissiveIntensity: 1.15,
+        roughness: 0.22,
+        metalness: 0.1
+      }),
+      new THREE.MeshStandardMaterial({
+        color: 0xffccd9,
+        emissive: 0xc81d4e,
+        emissiveIntensity: 1.05,
+        roughness: 0.24,
+        metalness: 0.1
+      })
+    ];
+
+    // Biome 2: Urban Metro Tunnel / Station architectural materials + Blaugrana LED strips
+    this.tunnelWallMat = new THREE.MeshStandardMaterial({
+      color: 0x3b434f,
+      map: realConcreteWallPbr.map,
+      normalMap: realConcreteWallPbr.normalMap,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughnessMap: realConcreteWallPbr.roughnessMap,
+      roughness: 0.82,
+      metalness: 0.14,
+      envMapIntensity: 0.55
+    });
+    this.tunnelRibMat = new THREE.MeshStandardMaterial({
+      color: 0x252c36,
+      map: realMetalPbr.map,
+      normalMap: realMetalPbr.normalMap,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughnessMap: realMetalPbr.roughnessMap,
+      roughness: 0.42,
+      metalness: 0.78,
+      envMapIntensity: 0.85
+    });
+    this.tunnelLedBlueMat = new THREE.MeshStandardMaterial({
+      color: 0x1d7dfa,
+      emissive: 0x004d98,
+      emissiveIntensity: 2.1,
+      roughness: 0.2
+    });
+    this.tunnelLedGranaMat = new THREE.MeshStandardMaterial({
+      color: 0xe61c63,
+      emissive: 0xa50044,
+      emissiveIntensity: 2.1,
+      roughness: 0.2
+    });
+
+    // Biome 3: Panoramic Suspension Bridge steel pylons & suspension cables
+    this.bridgeSteelMat = new THREE.MeshStandardMaterial({
+      color: 0x7a8594,
+      map: realMetalPbr.map,
+      normalMap: realMetalPbr.normalMap,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughnessMap: realMetalPbr.roughnessMap,
+      roughness: 0.36,
+      metalness: 0.82,
+      envMapIntensity: 1.05
+    });
+    this.bridgeCableMat = new THREE.MeshStandardMaterial({
+      color: 0xc2ccd8,
+      roughness: 0.28,
+      metalness: 0.88,
+      envMapIntensity: 1.05
+    });
+
     this.buildAvenueAndCity();
     this.buildTrafficPool();
     this.reset();
@@ -428,11 +534,176 @@ export class CityScenery {
     parent.add(rig);
   }
 
+  private buildTunnelBlock(index: number): THREE.Group {
+    const tunnel = new THREE.Group();
+    tunnel.visible = false;
+
+    // Enclosed urban metro station side walls + overhead roof deck (clearance y = 10.6 > Jetpack y = 6.2)
+    for (const side of [-1, 1] as const) {
+      const wall = new THREE.Mesh(this.unitBoxGeo, this.tunnelWallMat);
+      wall.scale.set(1.2, 11.4, BLOCK_LENGTH);
+      wall.position.set(side * 6.55, 5.2, 0);
+      tunnel.add(wall);
+
+      // Horizontal glowing Blaugrana LED strips running continuously along station walls
+      const ledBlue = new THREE.Mesh(this.unitBoxGeo, this.tunnelLedBlueMat);
+      ledBlue.scale.set(0.14, 0.24, BLOCK_LENGTH);
+      ledBlue.position.set(side * 5.9, 4.35, 0);
+      tunnel.add(ledBlue);
+
+      const ledGrana = new THREE.Mesh(this.unitBoxGeo, this.tunnelLedGranaMat);
+      ledGrana.scale.set(0.14, 0.24, BLOCK_LENGTH);
+      ledGrana.position.set(side * 5.9, 3.85, 0);
+      tunnel.add(ledGrana);
+
+      // Subtle glowing metro station signage alcove
+      const bbMat = this.billboardMats[(index + (side > 0 ? 1 : 0)) % this.billboardMats.length];
+      const stationBoard = new THREE.Mesh(this.billboardGeo, bbMat);
+      stationBoard.scale.set(0.68, 0.54, 1);
+      stationBoard.position.set(side * 5.88, 6.2, 0);
+      stationBoard.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      tunnel.add(stationBoard);
+    }
+
+    // Tunnel ceiling slabs + heavy structural steel arch portals every 8m
+    const ceiling = new THREE.Mesh(this.unitBoxGeo, this.tunnelWallMat);
+    ceiling.scale.set(14.4, 0.9, BLOCK_LENGTH);
+    ceiling.position.set(0, 11.1, 0);
+    tunnel.add(ceiling);
+
+    for (const zOff of [-12, -4, 4, 12]) {
+      for (const side of [-1, 1] as const) {
+        const col = new THREE.Mesh(this.unitBoxGeo, this.tunnelRibMat);
+        col.scale.set(0.62, 10.8, 0.72);
+        col.position.set(side * 5.75, 5.2, zOff);
+        tunnel.add(col);
+
+        // Angled structural haunch bracket
+        const haunch = new THREE.Mesh(this.unitBoxGeo, this.tunnelRibMat);
+        haunch.scale.set(2.2, 0.55, 0.68);
+        haunch.position.set(side * 4.8, 9.7, zOff);
+        haunch.rotation.z = side * 0.45;
+        tunnel.add(haunch);
+      }
+
+      const archBeam = new THREE.Mesh(this.unitBoxGeo, this.tunnelRibMat);
+      archBeam.scale.set(12.2, 0.62, 0.74);
+      archBeam.position.set(0, 10.55, zOff);
+      tunnel.add(archBeam);
+
+      // Overhead alternating Blaugrana LED light rib inside every arch
+      const overheadLed = new THREE.Mesh(
+        this.unitBoxGeo,
+        Math.abs(zOff) === 4 ? this.tunnelLedGranaMat : this.tunnelLedBlueMat
+      );
+      overheadLed.scale.set(8.8, 0.14, 0.24);
+      overheadLed.position.set(0, 10.22, zOff);
+      tunnel.add(overheadLed);
+    }
+
+    return tunnel;
+  }
+
+  private buildBridgeBlock(index: number): THREE.Group {
+    const bridge = new THREE.Group();
+    bridge.visible = false;
+
+    // Open panoramic suspension bridge: zero nearby buildings, wide open sky + cables & towers
+    for (const side of [-1, 1] as const) {
+      // Sleek outer bridge girder truss & low guardrail
+      const girder = new THREE.Mesh(this.unitBoxGeo, this.bridgeSteelMat);
+      girder.scale.set(0.45, 1.35, BLOCK_LENGTH);
+      girder.position.set(side * 5.45, 0.1, 0);
+      bridge.add(girder);
+
+      const topRail = new THREE.Mesh(this.unitBoxGeo, this.bridgeCableMat);
+      topRail.scale.set(0.14, 0.12, BLOCK_LENGTH);
+      topRail.position.set(side * 5.45, 1.55, 0);
+      bridge.add(topRail);
+
+      // Warm bridge deck beacon posts
+      for (const zOff of [-10, 0, 10]) {
+        const post = new THREE.Mesh(this.unitBoxGeo, this.bridgeSteelMat);
+        post.scale.set(0.22, 1.7, 0.22);
+        post.position.set(side * 5.45, 0.85, zOff);
+        bridge.add(post);
+
+        const deckLamp = new THREE.Mesh(this.lampGeo, this.lampMat);
+        deckLamp.position.set(side * 5.25, 1.68, zOff);
+        bridge.add(deckLamp);
+      }
+
+      // Main high catenary suspension cable spanning above the bridge flank
+      const mainCable = new THREE.Mesh(this.unitBoxGeo, this.bridgeCableMat);
+      mainCable.scale.set(0.24, 0.24, BLOCK_LENGTH + 0.5);
+      mainCable.position.set(side * 5.55, 15.8, 0);
+      bridge.add(mainCable);
+
+      // Vertical suspender cables dropping from main catenary cable down to deck girder
+      for (const zOff of [-12, -4, 4, 12]) {
+        const hanger = new THREE.Mesh(this.unitBoxGeo, this.bridgeCableMat);
+        hanger.scale.set(0.08, 14.4, 0.08);
+        hanger.position.set(side * 5.55, 8.6, zOff);
+        bridge.add(hanger);
+      }
+    }
+
+    // Tall iconic suspension bridge twin steel pylon towers + diagonal stay cables on alternating blocks
+    if (index % 2 === 0) {
+      for (const side of [-1, 1] as const) {
+        const pylon = new THREE.Mesh(this.unitBoxGeo, this.bridgeSteelMat);
+        pylon.scale.set(1.35, 31.0, 1.65);
+        pylon.position.set(side * 6.0, 7.5, 0);
+        bridge.add(pylon);
+
+        const beacon = new THREE.Mesh(this.beaconGeo, this.beaconMat);
+        beacon.position.set(side * 6.0, 23.2, 0);
+        bridge.add(beacon);
+
+        // Diagonal fan of steel stay cables (tirantes) anchored from pylon top to bridge deck
+        for (const [zTarget, pitch] of [
+          [-13.5, 0.62],
+          [-7.5, 0.38],
+          [7.5, -0.38],
+          [13.5, -0.62]
+        ] as const) {
+          const stay = new THREE.Mesh(this.unitBoxGeo, this.bridgeCableMat);
+          const len = Math.hypot(zTarget, 19.5);
+          stay.scale.set(0.09, len, 0.09);
+          stay.position.set(side * 5.65, 11.2, zTarget * 0.5);
+          stay.rotation.x = pitch;
+          bridge.add(stay);
+        }
+      }
+
+      // High panoramic portal crossbeam linking twin bridge pylons (y = 20.4, wide open sky below!)
+      const topPortal = new THREE.Mesh(this.unitBoxGeo, this.bridgeSteelMat);
+      topPortal.scale.set(13.2, 1.15, 1.1);
+      topPortal.position.set(0, 20.6, 0);
+      bridge.add(topPortal);
+
+      const portalLed = new THREE.Mesh(this.unitBoxGeo, this.tunnelLedBlueMat);
+      portalLed.scale.set(11.6, 0.2, 0.25);
+      portalLed.position.set(0, 19.95, 0.55);
+      bridge.add(portalLed);
+    }
+
+    return bridge;
+  }
+
+  private setBlockBiome(slot: CityBlockSlot, biome: CityBiome): void {
+    slot.biome = biome;
+    slot.avenue.visible = biome === 'avenue';
+    slot.tunnel.visible = biome === 'tunnel';
+    slot.bridge.visible = biome === 'bridge';
+  }
+
   private buildAvenueAndCity(): void {
-    const roadGeo = new THREE.PlaneGeometry(21.6, BLOCK_LENGTH);
+    // Wide open lower avenue (34 units wide) clearly visible on both flanks of the viaduct
+    const roadGeo = new THREE.PlaneGeometry(34.4, BLOCK_LENGTH);
     roadGeo.rotateX(-Math.PI / 2);
 
-    const sidewalkGeo = new THREE.BoxGeometry(3.8, 0.36, BLOCK_LENGTH);
+    const sidewalkGeo = new THREE.BoxGeometry(4.2, 0.36, BLOCK_LENGTH);
 
     for (let i = 0; i < BLOCK_COUNT; i++) {
       // Dark wet lower avenue segment (y = -8) with real photographic asphalt PBR
@@ -448,7 +719,7 @@ export class CityScenery {
         centerLine.position.set(cx, AVENUE_Y + 0.018, 0);
         roadSeg.add(centerLine);
       }
-      for (const lx of [-7.0, 7.0]) {
+      for (const lx of [-12.6, -9.0, 9.0, 12.6]) {
         for (let dz = -BLOCK_LENGTH / 2 + 3.2; dz < BLOCK_LENGTH / 2; dz += 6.4) {
           const dash = new THREE.Mesh(this.roadDashLineGeo, this.roadWhiteLineMat);
           dash.position.set(lx, AVENUE_Y + 0.018, dz);
@@ -456,50 +727,65 @@ export class CityScenery {
         }
       }
 
-      // Sidewalks, warm streetlights & subtle dark lower-sidewalk trees
+      // Crisp white pedestrian zebra crosswalks (pasos peatonales) visible along the open avenue
+      if (i % 2 === 0) {
+        for (let cx = -15.4; cx <= 15.4; cx += 1.75) {
+          if (Math.abs(cx) < 4.5) continue; // keep flanks crisp outside viaduct piers
+          const stripe = new THREE.Mesh(this.crosswalkStripeGeo, this.roadWhiteLineMat);
+          stripe.position.set(cx, AVENUE_Y + 0.026, -12.0);
+          roadSeg.add(stripe);
+        }
+      }
+
+      // Wide outer sidewalks (x = ±18.6), warm streetlights & lower-sidewalk trees
       for (const side of [-1, 1] as const) {
         const walk = new THREE.Mesh(sidewalkGeo, this.sidewalkMat);
-        walk.position.set(side * 12.1, AVENUE_Y + 0.18, 0);
+        walk.position.set(side * 18.6, AVENUE_Y + 0.18, 0);
         walk.receiveShadow = true;
         roadSeg.add(walk);
 
         for (const zOff of [-9, 7]) {
           const pole = new THREE.Mesh(this.poleGeo, this.darkMetalMat);
-          pole.position.set(side * 10.9, AVENUE_Y + 2.7, zOff);
+          pole.position.set(side * 17.3, AVENUE_Y + 2.7, zOff);
           roadSeg.add(pole);
 
           const arm = new THREE.Mesh(this.armGeo, this.darkMetalMat);
-          arm.position.set(side * 10.2, AVENUE_Y + 5.3, zOff);
+          arm.position.set(side * 16.6, AVENUE_Y + 5.3, zOff);
           roadSeg.add(arm);
 
           const lamp = new THREE.Mesh(this.lampGeo, this.lampMat);
-          lamp.position.set(side * 9.55, AVENUE_Y + 5.22, zOff);
+          lamp.position.set(side * 15.95, AVENUE_Y + 5.22, zOff);
           roadSeg.add(lamp);
         }
 
         // Subtle dark foliage planters strictly along lower avenue sidewalks
-        this.addStreetTree(roadSeg, side * 12.1, -1, i + (side > 0 ? 1 : 0));
+        this.addStreetTree(roadSeg, side * 18.5, -1, i + (side > 0 ? 1 : 0));
       }
 
       this.roadSegments.push(roadSeg);
       this.group.add(roadSeg);
 
-      // Compact Manhattan/Chicago urban canyon skyscrapers flanking the viaduct
-      const block = new THREE.Group();
+      // Root block container holding all 3 cyclical biomes (Avenue, Tunnel, Bridge)
+      const root = new THREE.Group();
+      const avenue = new THREE.Group();
+
+      // Open Avenue skyscrapers pushed +6.4 units outward (inner facade at x = ±20.0)
+      // to break the closed corridor and reveal the busy avenue + traffic below
+      const facadeOffset = 20.0;
       for (const side of [-1, 1] as const) {
         const styleA = (i + (side > 0 ? 1 : 0)) % 3;
         const styleB = (i + (side > 0 ? 2 : 1)) % 3;
 
-        // --- Building 1 (z = -7.5) pulled closer to x = ±13.6 for dense urban canyon ---
+        // --- Building 1 (z = -7.5) set back at x = ±20.0 ---
         const w1 = 10 + ((i * 3) % 3) * 1.6;
         const d1 = 13.8;
         const h1 =
           styleA === 0
-            ? 32 + ((i * 7 + (side > 0 ? 5 : 2)) % 5) * 6.4 // Tall dark glass tower
+            ? 32 + ((i * 7 + (side > 0 ? 5 : 2)) % 5) * 6.4
             : styleA === 1
-              ? 24 + ((i * 5 + (side > 0 ? 3 : 1)) % 4) * 4.6 // Classic brownstone/stone
-              : 17 + ((i * 3 + (side > 0 ? 2 : 0)) % 3) * 3.6; // Mid-rise detailed rooftop
-        const x1 = side * (13.6 + w1 * 0.5);
+              ? 24 + ((i * 5 + (side > 0 ? 3 : 1)) % 4) * 4.6
+              : 17 + ((i * 3 + (side > 0 ? 2 : 0)) % 3) * 3.6;
+        const x1 = side * (facadeOffset + w1 * 0.5);
         const z1 = -7.5;
         const roofY1 = AVENUE_Y + h1;
 
@@ -511,76 +797,81 @@ export class CityScenery {
         const b1 = new THREE.Mesh(this.unitBoxGeo, mat1);
         b1.scale.set(w1, h1, d1);
         b1.position.set(x1, AVENUE_Y + h1 * 0.5, z1);
-        block.add(b1);
+        avenue.add(b1);
+
+        // Ground-floor illuminated shopfront vitrines facing the lower avenue
+        const shopMat1 = this.shopfrontMats[(i + (side > 0 ? 0 : 1)) % this.shopfrontMats.length];
+        for (const sz of [z1 - 3.3, z1 + 3.3]) {
+          const vitrine = new THREE.Mesh(this.shopfrontGeo, shopMat1);
+          vitrine.position.set(side * (facadeOffset - 0.08), AVENUE_Y + 2.25, sz);
+          vitrine.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+          avenue.add(vitrine);
+        }
 
         if (styleA === 0) {
-          // Glass tower stepped crown + spire & red aviation beacon
           const crown = new THREE.Mesh(this.unitBoxGeo, mat1);
           crown.scale.set(w1 * 0.68, 4.6, d1 * 0.68);
           crown.position.set(x1, roofY1 + 2.3, z1);
-          block.add(crown);
+          avenue.add(crown);
 
           const rim = new THREE.Mesh(this.unitBoxGeo, this.darkMetalMat);
           rim.scale.set(w1 + 0.35, 0.55, d1 + 0.35);
           rim.position.set(x1, roofY1 + 0.25, z1);
-          block.add(rim);
+          avenue.add(rim);
 
           const spire = new THREE.Mesh(this.unitBoxGeo, this.darkMetalMat);
           spire.scale.set(0.3, 8.2, 0.3);
           spire.position.set(x1, roofY1 + 8.6, z1);
-          block.add(spire);
+          avenue.add(spire);
 
           const beacon = new THREE.Mesh(this.beaconGeo, this.beaconMat);
           beacon.position.set(x1, roofY1 + 12.8, z1);
-          block.add(beacon);
+          avenue.add(beacon);
         } else if (styleA === 1) {
-          // Classic stone/brick protruding roofline & mid-facade cornices + mechanical penthouse
           const topCornice = new THREE.Mesh(this.unitBoxGeo, this.corniceMat);
           topCornice.scale.set(w1 + 0.8, 0.85, d1 + 0.8);
           topCornice.position.set(x1, roofY1 + 0.2, z1);
-          block.add(topCornice);
+          avenue.add(topCornice);
 
           const midCornice = new THREE.Mesh(this.unitBoxGeo, this.corniceMat);
           midCornice.scale.set(w1 + 0.45, 0.48, d1 + 0.45);
           midCornice.position.set(x1, AVENUE_Y + h1 * 0.58, z1);
-          block.add(midCornice);
+          avenue.add(midCornice);
 
           const penthouse = new THREE.Mesh(this.unitBoxGeo, this.rooftopMat);
           penthouse.scale.set(w1 * 0.48, 2.5, d1 * 0.42);
           penthouse.position.set(x1, roofY1 + 1.4, z1);
-          block.add(penthouse);
+          avenue.add(penthouse);
         } else {
-          // Mid-rise building with rooftop water tower, HVAC chillers & telecom masts
           const parapet = new THREE.Mesh(this.unitBoxGeo, this.corniceMat);
           parapet.scale.set(w1 + 0.4, 0.65, d1 + 0.4);
           parapet.position.set(x1, roofY1 + 0.25, z1);
-          block.add(parapet);
+          avenue.add(parapet);
 
-          this.addRooftopWaterTower(block, x1 - side * 1.4, roofY1 + 0.3, z1 - 2.2);
+          this.addRooftopWaterTower(avenue, x1 - side * 1.4, roofY1 + 0.3, z1 - 2.2);
 
           const hvac = new THREE.Mesh(this.unitBoxGeo, this.darkMetalMat);
           hvac.scale.set(2.4, 1.2, 3.2);
           hvac.position.set(x1 + side * 1.1, roofY1 + 0.9, z1 + 2.4);
-          block.add(hvac);
+          avenue.add(hvac);
 
           const mast = new THREE.Mesh(this.unitBoxGeo, this.darkMetalMat);
           mast.scale.set(0.18, 5.2, 0.18);
           mast.position.set(x1 - side * 2.2, roofY1 + 2.8, z1 + 3.1);
-          block.add(mast);
+          avenue.add(mast);
         }
 
-        // Subtle stadium floodlight rigs on select rooftops (high-contrast evening arena feel)
         if ((i + (side > 0 ? 1 : 0)) % 3 === 1) {
           this.addRooftopStadiumLights(
-            block,
-            side * 14.4,
+            avenue,
+            side * (facadeOffset + 0.8),
             roofY1 + 0.3,
             z1 + 3.8,
             side
           );
         }
 
-        // --- Building 2 (z = +8.5) ---
+        // --- Building 2 (z = +8.5) set back at x = ±20.0 ---
         const w2 = 10.5 + ((i + 1) % 2) * 2.1;
         const d2 = 13.8;
         const h2 =
@@ -589,7 +880,7 @@ export class CityScenery {
             : styleB === 1
               ? 22 + ((i * 7 + (side > 0 ? 2 : 3)) % 4) * 4.5
               : 16 + ((i * 5 + (side > 0 ? 3 : 1)) % 3) * 3.4;
-        const x2 = side * (13.6 + w2 * 0.5);
+        const x2 = side * (facadeOffset + w2 * 0.5);
         const z2 = 8.5;
         const roofY2 = AVENUE_Y + h2;
 
@@ -601,7 +892,16 @@ export class CityScenery {
         const b2 = new THREE.Mesh(this.unitBoxGeo, mat2);
         b2.scale.set(w2, h2, d2);
         b2.position.set(x2, AVENUE_Y + h2 * 0.5, z2);
-        block.add(b2);
+        avenue.add(b2);
+
+        // Ground-floor glowing vitrines on Building 2
+        const shopMat2 = this.shopfrontMats[(i + 1 + (side > 0 ? 1 : 0)) % this.shopfrontMats.length];
+        for (const sz of [z2 - 3.3, z2 + 3.3]) {
+          const vitrine = new THREE.Mesh(this.shopfrontGeo, shopMat2);
+          vitrine.position.set(side * (facadeOffset - 0.08), AVENUE_Y + 2.25, sz);
+          vitrine.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+          avenue.add(vitrine);
+        }
 
         const cap2 = new THREE.Mesh(
           this.unitBoxGeo,
@@ -609,64 +909,74 @@ export class CityScenery {
         );
         cap2.scale.set(w2 + 0.55, 0.62, d2 + 0.55);
         cap2.position.set(x2, roofY2 + 0.22, z2);
-        block.add(cap2);
+        avenue.add(cap2);
 
         if (styleB === 2) {
-          this.addRooftopWaterTower(block, x2 - side * 1.2, roofY2 + 0.3, z2);
+          this.addRooftopWaterTower(avenue, x2 - side * 1.2, roofY2 + 0.3, z2);
         } else {
           const hvac2 = new THREE.Mesh(this.unitBoxGeo, this.rooftopMat);
           hvac2.scale.set(w2 * 0.42, 1.9, d2 * 0.36);
           hvac2.position.set(x2, roofY2 + 1.15, z2);
-          block.add(hvac2);
+          avenue.add(hvac2);
         }
 
-        // Deep background skyline towers framing clean blue sky overhead
+        // Deep background skyline towers framing wide open blue sky overhead
         const hBg = 46 + ((i * 9 + (side > 0 ? 3 : 7)) % 5) * 7.8;
         const bgMat = this.glassTowerMats[(i + (side > 0 ? 2 : 0)) % this.glassTowerMats.length];
         const bgTower = new THREE.Mesh(this.unitBoxGeo, bgMat);
         bgTower.scale.set(16, hBg, 25);
-        bgTower.position.set(side * 31, AVENUE_Y + hBg * 0.5, 0);
-        block.add(bgTower);
+        bgTower.position.set(side * 38.5, AVENUE_Y + hBg * 0.5, 0);
+        avenue.add(bgTower);
 
-        // Giant LED billboards distributed evenly across both canyon sides (all 6 Kaka's/Barça designs)
+        // Giant LED billboards (Los Kaka's / Barça) set back cleanly along open avenue facades
         const facadeBbIdx = (i * 2 + (side < 0 ? 0 : 1)) % this.billboardMats.length;
         const heroBbIdx = (i * 2 + (side < 0 ? 2 : 3)) % this.billboardMats.length;
         const facadeBbMat = this.billboardMats[facadeBbIdx];
         const heroBbMat = this.billboardMats[heroBbIdx];
 
-        // Facade-mounted parallel LED board flush against canyon buildings
-        const bx = side * 13.0;
+        const bx = side * 19.4;
         const by = 5.4 + (i % 3) * 1.6;
         const bz = side > 0 ? -7.5 : 8.5;
 
         const frame = new THREE.Mesh(this.unitBoxGeo, this.darkMetalMat);
         frame.scale.set(0.4, 4.5, 8.6);
         frame.position.set(bx, by, bz);
-        block.add(frame);
+        avenue.add(frame);
 
         const screen = new THREE.Mesh(this.billboardGeo, facadeBbMat);
         screen.position.set(bx - side * 0.24, by, bz);
         screen.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-        block.add(screen);
+        avenue.add(screen);
 
-        // Angled hero billboard turned toward the chase camera on alternating blocks + opening vista
         if ((i + (side > 0 ? 0 : 1)) % 2 === 1 || i === 1 || i === 2) {
           const faceScreen = new THREE.Mesh(this.billboardGeo, heroBbMat);
-          faceScreen.position.set(side * 11.2, 8.8 + (i % 2) * 1.5, bz + 5.2);
+          faceScreen.position.set(side * 16.8, 8.8 + (i % 2) * 1.5, bz + 5.2);
           faceScreen.rotation.y = side > 0 ? -0.46 : 0.46;
-          block.add(faceScreen);
+          avenue.add(faceScreen);
 
           const faceFrame = new THREE.Mesh(this.unitBoxGeo, this.darkMetalMat);
           faceFrame.scale.set(8.6, 4.5, 0.34);
           faceFrame.position.copy(faceScreen.position);
           faceFrame.rotation.y = faceScreen.rotation.y;
           faceFrame.translateZ(-0.2);
-          block.add(faceFrame);
+          avenue.add(faceFrame);
         }
       }
 
-      this.cityBlocks.push(block);
-      this.group.add(block);
+      const tunnel = this.buildTunnelBlock(i);
+      const bridge = this.buildBridgeBlock(i);
+
+      root.add(avenue, tunnel, bridge);
+      const slot: CityBlockSlot = {
+        root,
+        avenue,
+        tunnel,
+        bridge,
+        biome: 'avenue'
+      };
+      this.setBlockBiome(slot, 'avenue');
+      this.cityBlocks.push(slot);
+      this.group.add(root);
     }
   }
 
@@ -825,13 +1135,13 @@ export class CityScenery {
   }
 
   private buildTrafficPool(): void {
-    // 4 avenue lanes clearly visible on both sides below the elevated viaduct
-    const laneXs = [-8.4, -5.6, 5.6, 8.4];
+    // 6 wide-open avenue lanes clearly visible on both flanks below the elevated viaduct
+    const laneXs = [-14.4, -10.8, -7.2, 7.2, 10.8, 14.4];
 
     for (let i = 0; i < VEHICLE_POOL_SIZE; i++) {
       const laneIdx = i % laneXs.length;
       const laneX = laneXs[laneIdx];
-      const direction: 1 | -1 = laneIdx < 2 ? 1 : -1;
+      const direction: 1 | -1 = laneIdx < 3 ? 1 : -1;
 
       const slot = i % 5;
       const isBus = slot === 1;
@@ -855,8 +1165,13 @@ export class CityScenery {
     }
   }
 
-  public update(dt: number, speed: number): void {
+  public getCurrentBiome(): CityBiome {
+    return this.currentBiome;
+  }
+
+  public update(dt: number, speed: number, distance = 0): void {
     const dz = speed * dt;
+    this.currentBiome = getBiomeForDistance(distance);
 
     for (const seg of this.roadSegments) {
       seg.position.z += dz;
@@ -866,9 +1181,14 @@ export class CityScenery {
     }
 
     for (const block of this.cityBlocks) {
-      block.position.z += dz;
-      if (block.position.z > RECYCLE_Z) {
-        block.position.z -= BLOCK_COUNT * BLOCK_LENGTH;
+      block.root.position.z += dz;
+      if (block.root.position.z > RECYCLE_Z) {
+        block.root.position.z -= BLOCK_COUNT * BLOCK_LENGTH;
+        const aheadDist = distance + Math.max(0, -block.root.position.z);
+        const nextBiome = getBiomeForDistance(aheadDist);
+        if (block.biome !== nextBiome) {
+          this.setBlockBiome(block, nextBiome);
+        }
       }
     }
 
@@ -888,9 +1208,11 @@ export class CityScenery {
   }
 
   public reset(): void {
+    this.currentBiome = 'avenue';
     for (let i = 0; i < this.roadSegments.length; i++) {
       this.roadSegments[i].position.z = -i * BLOCK_LENGTH + 8;
-      this.cityBlocks[i].position.z = -i * BLOCK_LENGTH + 8;
+      this.cityBlocks[i].root.position.z = -i * BLOCK_LENGTH + 8;
+      this.setBlockBiome(this.cityBlocks[i], 'avenue');
     }
 
     for (let i = 0; i < this.vehicles.length; i++) {

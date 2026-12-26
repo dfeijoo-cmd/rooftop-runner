@@ -3,6 +3,7 @@ import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { TextureFactory } from './TextureFactory';
 
 export const LANE_WIDTH = 2.6;
+export const JETPACK_FLIGHT_Y = 6.2;
 export type LaneIndex = -1 | 0 | 1;
 
 export type KakaCharacterId = 'kito' | 'carlos' | 'miguel' | 'joaquin' | 'cartes';
@@ -20,6 +21,16 @@ export interface KakaCharacterProfile {
   readonly trimColor: number;
   readonly sneakerAccent: number;
   readonly chipAccent: string;
+  readonly passive: string;
+  readonly cheerPhrase: string;
+  readonly magnetMultiplier: number;
+  readonly feverChargeMultiplier: number;
+  readonly laneAgilityMultiplier: number;
+  readonly jumpMultiplier: number;
+  readonly startsWithShield: boolean;
+  readonly footballBonusMultiplier: number;
+  readonly volleyballBonusMultiplier: number;
+  readonly snackBonusMultiplier: number;
 }
 
 export const KAKAS_ROSTER: readonly KakaCharacterProfile[] = [
@@ -33,7 +44,17 @@ export const KAKAS_ROSTER: readonly KakaCharacterProfile[] = [
     hoodColor: 0x9c101d,
     trimColor: 0xedbb00,
     sneakerAccent: 0xa50044,
-    chipAccent: '#c41828'
+    chipAccent: '#c41828',
+    passive: 'Imán +35% y Fiebre más rápida',
+    cheerPhrase: '¡VAMOS KITO!',
+    magnetMultiplier: 1.35,
+    feverChargeMultiplier: 1.35,
+    laneAgilityMultiplier: 1.0,
+    jumpMultiplier: 1.0,
+    startsWithShield: false,
+    footballBonusMultiplier: 1.0,
+    volleyballBonusMultiplier: 1.0,
+    snackBonusMultiplier: 1.0
   },
   {
     id: 'carlos',
@@ -45,7 +66,17 @@ export const KAKAS_ROSTER: readonly KakaCharacterProfile[] = [
     hoodColor: 0x0c2244,
     trimColor: 0xedbb00,
     sneakerAccent: 0x004d98,
-    chipAccent: '#004d98'
+    chipAccent: '#004d98',
+    passive: 'Cambio de carril ultra ágil y +50% en balones Barça',
+    cheerPhrase: '¡GOLAZO CARLOS!',
+    magnetMultiplier: 1.0,
+    feverChargeMultiplier: 1.0,
+    laneAgilityMultiplier: 1.55,
+    jumpMultiplier: 1.0,
+    startsWithShield: false,
+    footballBonusMultiplier: 1.5,
+    volleyballBonusMultiplier: 1.0,
+    snackBonusMultiplier: 1.0
   },
   {
     id: 'miguel',
@@ -57,7 +88,17 @@ export const KAKAS_ROSTER: readonly KakaCharacterProfile[] = [
     hoodColor: 0xad141c,
     trimColor: 0xedbb00,
     sneakerAccent: 0xd9a614,
-    chipAccent: '#d62424'
+    chipAccent: '#d62424',
+    passive: 'Empieza cada carrera con 1 Escudo activo',
+    cheerPhrase: '¡MURO MIGUEL!',
+    magnetMultiplier: 1.0,
+    feverChargeMultiplier: 1.0,
+    laneAgilityMultiplier: 1.0,
+    jumpMultiplier: 1.0,
+    startsWithShield: true,
+    footballBonusMultiplier: 1.0,
+    volleyballBonusMultiplier: 1.0,
+    snackBonusMultiplier: 1.0
   },
   {
     id: 'joaquin',
@@ -69,7 +110,17 @@ export const KAKAS_ROSTER: readonly KakaCharacterProfile[] = [
     hoodColor: 0x8f0b3c,
     trimColor: 0xf5c418,
     sneakerAccent: 0xa50044,
-    chipAccent: '#17386b'
+    chipAccent: '#17386b',
+    passive: 'Salto más alto y +50% en balones de Voley',
+    cheerPhrase: '¡REMATE JOAQUIN!',
+    magnetMultiplier: 1.0,
+    feverChargeMultiplier: 1.0,
+    laneAgilityMultiplier: 1.0,
+    jumpMultiplier: 1.12,
+    startsWithShield: false,
+    footballBonusMultiplier: 1.0,
+    volleyballBonusMultiplier: 1.5,
+    snackBonusMultiplier: 1.0
   },
   {
     id: 'cartes',
@@ -81,7 +132,17 @@ export const KAKAS_ROSTER: readonly KakaCharacterProfile[] = [
     hoodColor: 0x181c24,
     trimColor: 0xedbb00,
     sneakerAccent: 0x004d98,
-    chipAccent: '#8c0f3c'
+    chipAccent: '#8c0f3c',
+    passive: 'Pizzas y Burgers valen el doble (+10)',
+    cheerPhrase: '¡BANQUETE CARTES!',
+    magnetMultiplier: 1.0,
+    feverChargeMultiplier: 1.0,
+    laneAgilityMultiplier: 1.0,
+    jumpMultiplier: 1.0,
+    startsWithShield: false,
+    footballBonusMultiplier: 1.0,
+    volleyballBonusMultiplier: 1.0,
+    snackBonusMultiplier: 2.0
   }
 ] as const;
 
@@ -107,6 +168,7 @@ export interface PlayerBounds {
 
 const GRAVITY = 36;
 const JUMP_VELOCITY = 14.8;
+const SUPER_JUMP_MULTIPLIER = 1.38;
 const FAST_FALL_VELOCITY = -25;
 const SLIDE_DURATION = 0.62;
 const LANE_STIFFNESS = 16;
@@ -152,10 +214,14 @@ export class Player {
   public isGrounded = true;
   public isSliding = false;
   public slideTimer = 0;
+  public shieldActive = false;
+  public jetpackActive = false;
+  public superJumpActive = false;
 
   private readonly textures: TextureFactory;
   private characterId: KakaCharacterId = 'kito';
   private runPhase = 0;
+  private fxElapsed = 0;
   private tilt = 0;
   private lastGroundY = 0;
   private pendingSlide = false;
@@ -170,6 +236,14 @@ export class Player {
   private readonly rightArm: ArticulatedArm;
   private readonly leftLeg: ArticulatedLeg;
   private readonly rightLeg: ArticulatedLeg;
+
+  // Active Power-Up visual rigs (Shield orb, Jetpack thrusters, Super Jump boot halos)
+  private readonly shieldGroup = new THREE.Group();
+  private readonly shieldSphereMat: THREE.MeshBasicMaterial;
+  private readonly shieldRing: THREE.Mesh;
+  private readonly jetpackGroup = new THREE.Group();
+  private readonly jetpackFlames: THREE.Mesh[] = [];
+  private readonly superJumpRings: THREE.Mesh[] = [];
 
   // Optional rigged runner.glb model + AnimationMixer (falls back to HD Los Kaka's runner)
   private gltfRoot: THREE.Group | null = null;
@@ -778,9 +852,127 @@ export class Player {
     this.rightLeg = makeLeg(1);
     this.pelvisGroup.add(this.leftLeg.hip, this.rightLeg.hip);
 
+    // =========================================================================
+    // 6. POWER-UP VISUAL RIGS (Shield orb, Jetpack thrusters, Super Jump halos)
+    // =========================================================================
+    // 6a) Subtle translucent blue-gold Shield orb around the runner
+    this.shieldSphereMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+      side: THREE.FrontSide
+    });
+    const shieldSphere = new THREE.Mesh(
+      new THREE.SphereGeometry(1.12, 24, 18),
+      this.shieldSphereMat
+    );
+    this.shieldGroup.add(shieldSphere);
+
+    const shieldRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf5c418,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false
+    });
+    this.shieldRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.14, 0.022, 8, 36),
+      shieldRingMat
+    );
+    this.shieldRing.rotation.x = Math.PI / 2 - 0.25;
+    this.shieldGroup.add(this.shieldRing);
+    this.shieldGroup.position.set(0, 0.96, 0);
+    this.shieldGroup.visible = false;
+
+    // 6b) Sleek dual blaugrana Jetpack thrusters mounted low-lateral so back name stays legible
+    const jpBlueMat = new THREE.MeshStandardMaterial({
+      color: 0x004d98,
+      metalness: 0.72,
+      roughness: 0.28,
+      envMapIntensity: 0.85
+    });
+    const jpGranaMat = new THREE.MeshStandardMaterial({
+      color: 0xa50044,
+      metalness: 0.72,
+      roughness: 0.28,
+      envMapIntensity: 0.85
+    });
+    const jpGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xedbb00,
+      metalness: 0.82,
+      roughness: 0.22,
+      envMapIntensity: 0.95
+    });
+    const jpNozzleMat = new THREE.MeshStandardMaterial({
+      color: 0x1e242e,
+      metalness: 0.85,
+      roughness: 0.34
+    });
+    const jpFlameMat = new THREE.MeshBasicMaterial({
+      color: 0xffc83d,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const tankGeo = new THREE.CylinderGeometry(0.068, 0.074, 0.34, 14);
+    const noseGeo = new THREE.ConeGeometry(0.068, 0.11, 14);
+    const nozzleGeo = new THREE.CylinderGeometry(0.042, 0.058, 0.08, 12);
+    const flameGeo = new THREE.ConeGeometry(0.056, 0.34, 10);
+    flameGeo.translate(0, -0.17, 0);
+    flameGeo.rotateX(Math.PI);
+
+    for (const side of [-1, 1] as const) {
+      const pod = new THREE.Group();
+      pod.position.set(side * 0.2, 0.2, 0.19);
+      pod.rotation.x = 0.14;
+
+      const tank = new THREE.Mesh(tankGeo, side < 0 ? jpBlueMat : jpGranaMat);
+      pod.add(tank);
+
+      const cap = new THREE.Mesh(noseGeo, jpGoldMat);
+      cap.position.y = 0.225;
+      pod.add(cap);
+
+      const nozzle = new THREE.Mesh(nozzleGeo, jpNozzleMat);
+      nozzle.position.y = -0.2;
+      pod.add(nozzle);
+
+      const flame = new THREE.Mesh(flameGeo, jpFlameMat);
+      flame.position.y = -0.24;
+      pod.add(flame);
+      this.jetpackFlames.push(flame);
+
+      this.jetpackGroup.add(pod);
+    }
+    const jpBridge = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 0.045), jpGoldMat);
+    jpBridge.position.set(0, 0.16, 0.17);
+    this.jetpackGroup.add(jpBridge);
+    this.jetpackGroup.visible = false;
+    this.torso.add(this.jetpackGroup);
+
+    // 6c) Golden-blaugrana Super Jump sneaker aura rings
+    const sjRingGeo = new THREE.TorusGeometry(0.115, 0.014, 8, 20);
+    sjRingGeo.rotateX(Math.PI / 2);
+    const sjRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf5c418,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false
+    });
+    for (const leg of [this.leftLeg, this.rightLeg]) {
+      const ring = new THREE.Mesh(sjRingGeo, sjRingMat);
+      ring.position.set(0, -0.02, -0.04);
+      ring.visible = false;
+      leg.ankle.add(ring);
+      this.superJumpRings.push(ring);
+    }
+
     this.bodyRoot.add(this.pelvisGroup);
     enableShadows(this.bodyRoot);
     this.group.add(this.bodyRoot);
+    this.group.add(this.shieldGroup);
 
     // Soft contact shadow directly on the surface below the player
     const shadowGeo = new THREE.CircleGeometry(0.64, 24);
@@ -799,6 +991,38 @@ export class Player {
 
   public getCharacterId(): KakaCharacterId {
     return this.characterId;
+  }
+
+  public getProfile(): KakaCharacterProfile {
+    return getCharacterProfile(this.characterId);
+  }
+
+  public setShieldActive(active: boolean): void {
+    this.shieldActive = active;
+    this.shieldGroup.visible = active;
+  }
+
+  public setJetpackActive(active: boolean): void {
+    this.jetpackActive = active;
+    this.jetpackGroup.visible = active;
+    if (active) {
+      this.isSliding = false;
+      this.slideTimer = 0;
+      this.pendingSlide = false;
+      this.rollAngle = 0;
+      this.isGrounded = false;
+      this.vy = 0;
+    } else {
+      // Gentle transition into descent from flight altitude
+      this.vy = -2.0;
+    }
+  }
+
+  public setSuperJumpActive(active: boolean): void {
+    this.superJumpActive = active;
+    for (const ring of this.superJumpRings) {
+      ring.visible = active;
+    }
   }
 
   public setCharacter(id: string): void {
@@ -980,16 +1204,19 @@ export class Player {
   }
 
   public jump(): void {
-    if (!this.isGrounded) return;
+    if (this.jetpackActive || !this.isGrounded) return;
     this.isSliding = false;
     this.slideTimer = 0;
     this.pendingSlide = false;
     this.rollAngle = 0;
     this.isGrounded = false;
-    this.vy = JUMP_VELOCITY;
+    const profile = this.getProfile();
+    const boostMul = this.superJumpActive ? SUPER_JUMP_MULTIPLIER : 1.0;
+    this.vy = JUMP_VELOCITY * profile.jumpMultiplier * boostMul;
   }
 
   public slide(): void {
+    if (this.jetpackActive) return;
     if (!this.isGrounded) {
       this.vy = Math.min(this.vy, FAST_FALL_VELOCITY);
       this.pendingSlide = true;
@@ -1006,11 +1233,14 @@ export class Player {
 
   public update(dt: number, speed: number, isRunning = true): void {
     this.lastGroundY = this.group.position.y;
+    this.fxElapsed += dt;
 
-    // Smooth lateral lane switch
+    // Smooth lateral lane switch (CARLOS passive gets ultra-agile response)
+    const profile = this.getProfile();
     const targetX = this.lane * LANE_WIDTH;
     const prevX = this.group.position.x;
-    const lerpAlpha = 1 - Math.exp(-LANE_STIFFNESS * dt);
+    const stiffness = LANE_STIFFNESS * profile.laneAgilityMultiplier;
+    const lerpAlpha = 1 - Math.exp(-stiffness * dt);
     this.group.position.x = prevX + (targetX - prevX) * lerpAlpha;
 
     // Progressive lateral banking lean when shifting lanes
@@ -1019,8 +1249,15 @@ export class Player {
     this.tilt += (targetTilt - this.tilt) * Math.min(1, dt * 13);
     this.bodyRoot.rotation.z = this.tilt;
 
-    // Vertical physics
-    if (!this.isGrounded || this.group.position.y > this.groundY + 0.02) {
+    // Vertical physics (Jetpack flight at y = 6.2 vs standard parkour gravity)
+    if (this.jetpackActive) {
+      this.isGrounded = false;
+      this.isSliding = false;
+      this.slideTimer = 0;
+      this.vy = 0;
+      const hoverY = JETPACK_FLIGHT_Y + Math.sin(this.fxElapsed * 5.2) * 0.14;
+      this.group.position.y += (hoverY - this.group.position.y) * Math.min(1, dt * 6.5);
+    } else if (!this.isGrounded || this.group.position.y > this.groundY + 0.02) {
       this.isGrounded = false;
       this.vy -= GRAVITY * dt;
       this.group.position.y += this.vy * dt;
@@ -1056,22 +1293,47 @@ export class Player {
       this.selectionPulse = Math.max(0, this.selectionPulse - dt * 3.2);
     }
 
+    // Animate active Power-Up visual rigs
+    if (this.shieldActive) {
+      this.shieldGroup.visible = true;
+      this.shieldGroup.position.y = this.isSliding ? 0.62 : 0.96;
+      this.shieldRing.rotation.z += dt * 2.4;
+      this.shieldRing.rotation.y += dt * 1.4;
+      this.shieldSphereMat.opacity = 0.14 + Math.sin(this.fxElapsed * 4.5) * 0.04;
+    }
+    if (this.jetpackActive) {
+      this.jetpackGroup.visible = true;
+      for (let i = 0; i < this.jetpackFlames.length; i++) {
+        const flicker = 0.8 + Math.sin(this.fxElapsed * 38 + i * 2.4) * 0.35;
+        this.jetpackFlames[i].scale.set(0.95, flicker, 0.95);
+      }
+    }
+    if (this.superJumpActive) {
+      const pulse = 1.0 + Math.sin(this.fxElapsed * 9.0) * 0.12;
+      for (const ring of this.superJumpRings) {
+        ring.scale.setScalar(pulse);
+      }
+    }
+
     if (this.mixer && this.gltfRoot) {
       // Optional GLB/mocap runner playback (Run / Jump / Roll / Idle)
-      const targetClip: 'Run' | 'Jump' | 'Roll' | 'Idle' = this.isSliding
-        ? 'Roll'
-        : !this.isGrounded
-          ? 'Jump'
-          : isRunning
-            ? 'Run'
-            : 'Idle';
+      const targetClip: 'Run' | 'Jump' | 'Roll' | 'Idle' = this.jetpackActive
+        ? 'Jump'
+        : this.isSliding
+          ? 'Roll'
+          : !this.isGrounded
+            ? 'Jump'
+            : isRunning
+              ? 'Run'
+              : 'Idle';
       const speedScale = targetClip === 'Run' ? THREE.MathUtils.clamp(speed / 16, 0.85, 1.8) : 1;
       this.playGltfClip(targetClip, speedScale);
 
       const fallbackSlideCompress = this.isSliding && !this.gltfActions.Roll ? 0.62 : 1;
       this.bodyRoot.scale.y += (fallbackSlideCompress - this.bodyRoot.scale.y) * Math.min(1, dt * 18);
       this.bodyRoot.position.y += (0 - this.bodyRoot.position.y) * Math.min(1, dt * 16);
-      this.bodyRoot.rotation.x += (0 - this.bodyRoot.rotation.x) * Math.min(1, dt * 16);
+      const targetPitch = this.jetpackActive ? -0.35 : 0;
+      this.bodyRoot.rotation.x += (targetPitch - this.bodyRoot.rotation.x) * Math.min(1, dt * 12);
       this.mixer.update(dt);
     } else {
       // Procedural high-fluidity parkour animation (default Los Kaka's HD runner)
@@ -1085,156 +1347,185 @@ export class Player {
       const targetScaleY = this.isSliding ? 0.62 : 1;
       this.bodyRoot.scale.y += (targetScaleY - this.bodyRoot.scale.y) * Math.min(1, dt * 18);
 
-      if (this.isSliding) {
-      // Smooth compact forward parkour tuck-and-roll
-      const slideProgress = 1 - THREE.MathUtils.clamp(this.slideTimer / SLIDE_DURATION, 0, 1);
-      const tuckPulse = Math.sin(slideProgress * Math.PI);
-      this.rollAngle = -slideProgress * Math.PI * 2;
-      this.bodyRoot.position.y += (-0.18 - this.bodyRoot.position.y) * blend;
-      this.bodyRoot.rotation.x += (this.rollAngle * 0.16 - this.bodyRoot.rotation.x) * blend;
+      if (this.jetpackActive) {
+        // Heroic aerodynamic Jetpack flight pose
+        const hoverSway = Math.sin(this.fxElapsed * 6.0) * 0.05;
+        this.bodyRoot.position.y += (0.06 - this.bodyRoot.position.y) * blend;
+        this.bodyRoot.rotation.x += (-0.34 - this.bodyRoot.rotation.x) * blend;
 
-      this.pelvisGroup.rotation.y += (0 - this.pelvisGroup.rotation.y) * blend;
-      this.pelvisGroup.rotation.z += (0 - this.pelvisGroup.rotation.z) * blend;
+        this.pelvisGroup.rotation.y += (0 - this.pelvisGroup.rotation.y) * blend;
+        this.pelvisGroup.rotation.z += (hoverSway - this.pelvisGroup.rotation.z) * blend;
 
-      this.torso.rotation.x += (-(0.72 + tuckPulse * 0.24) - this.torso.rotation.x) * blend;
-      this.torso.rotation.y += (0 - this.torso.rotation.y) * blend;
-      this.head.rotation.x += (0.45 - this.head.rotation.x) * blend;
-      this.head.rotation.y += (0 - this.head.rotation.y) * blend;
+        this.torso.rotation.x += (-0.28 - this.torso.rotation.x) * blend;
+        this.torso.rotation.y += (0 - this.torso.rotation.y) * blend;
+        this.head.rotation.x += (0.42 - this.head.rotation.x) * blend;
+        this.head.rotation.y += (0 - this.head.rotation.y) * blend;
 
-      this.leftLeg.hip.rotation.x += (1.18 - this.leftLeg.hip.rotation.x) * blend;
-      this.leftLeg.knee.rotation.x += (-1.58 - this.leftLeg.knee.rotation.x) * blend;
-      this.leftLeg.ankle.rotation.x += (0.35 - this.leftLeg.ankle.rotation.x) * blend;
+        this.leftLeg.hip.rotation.x += (-0.36 + hoverSway - this.leftLeg.hip.rotation.x) * blend;
+        this.leftLeg.knee.rotation.x += (-0.34 - this.leftLeg.knee.rotation.x) * blend;
+        this.leftLeg.ankle.rotation.x += (-0.35 - this.leftLeg.ankle.rotation.x) * blend;
 
-      this.rightLeg.hip.rotation.x += (0.88 - this.rightLeg.hip.rotation.x) * blend;
-      this.rightLeg.knee.rotation.x += (-1.42 - this.rightLeg.knee.rotation.x) * blend;
-      this.rightLeg.ankle.rotation.x += (0.28 - this.rightLeg.ankle.rotation.x) * blend;
+        this.rightLeg.hip.rotation.x += (-0.48 - hoverSway - this.rightLeg.hip.rotation.x) * blend;
+        this.rightLeg.knee.rotation.x += (-0.26 - this.rightLeg.knee.rotation.x) * blend;
+        this.rightLeg.ankle.rotation.x += (-0.38 - this.rightLeg.ankle.rotation.x) * blend;
 
-      this.leftArm.shoulder.rotation.x += (0.88 - this.leftArm.shoulder.rotation.x) * blend;
-      this.leftArm.shoulder.rotation.z += (0.28 - this.leftArm.shoulder.rotation.z) * blend;
-      this.leftArm.elbow.rotation.x += (1.38 - this.leftArm.elbow.rotation.x) * blend;
+        this.leftArm.shoulder.rotation.x += (0.35 - this.leftArm.shoulder.rotation.x) * blend;
+        this.leftArm.shoulder.rotation.z += (-0.55 - this.leftArm.shoulder.rotation.z) * blend;
+        this.leftArm.elbow.rotation.x += (0.45 - this.leftArm.elbow.rotation.x) * blend;
 
-      this.rightArm.shoulder.rotation.x += (0.76 - this.rightArm.shoulder.rotation.x) * blend;
-      this.rightArm.shoulder.rotation.z += (-0.28 - this.rightArm.shoulder.rotation.z) * blend;
-      this.rightArm.elbow.rotation.x += (1.38 - this.rightArm.elbow.rotation.x) * blend;
-    } else if (!this.isGrounded) {
-      // Explosive parkour leap: high knee drive, open arms for aerial balance
-      const riseFactor = THREE.MathUtils.clamp(this.vy / JUMP_VELOCITY, -1, 1);
-      this.bodyRoot.position.y += (0 - this.bodyRoot.position.y) * blend;
-      this.bodyRoot.rotation.x += (0 - this.bodyRoot.rotation.x) * blend;
+        this.rightArm.shoulder.rotation.x += (0.35 - this.rightArm.shoulder.rotation.x) * blend;
+        this.rightArm.shoulder.rotation.z += (0.55 - this.rightArm.shoulder.rotation.z) * blend;
+        this.rightArm.elbow.rotation.x += (0.45 - this.rightArm.elbow.rotation.x) * blend;
+      } else if (this.isSliding) {
+        // Smooth compact forward parkour tuck-and-roll
+        const slideProgress = 1 - THREE.MathUtils.clamp(this.slideTimer / SLIDE_DURATION, 0, 1);
+        const tuckPulse = Math.sin(slideProgress * Math.PI);
+        this.rollAngle = -slideProgress * Math.PI * 2;
+        this.bodyRoot.position.y += (-0.18 - this.bodyRoot.position.y) * blend;
+        this.bodyRoot.rotation.x += (this.rollAngle * 0.16 - this.bodyRoot.rotation.x) * blend;
 
-      this.pelvisGroup.rotation.y += (-0.08 - this.pelvisGroup.rotation.y) * blend;
-      this.pelvisGroup.rotation.z += (0.04 - this.pelvisGroup.rotation.z) * blend;
+        this.pelvisGroup.rotation.y += (0 - this.pelvisGroup.rotation.y) * blend;
+        this.pelvisGroup.rotation.z += (0 - this.pelvisGroup.rotation.z) * blend;
 
-      this.torso.rotation.x += (-0.24 + riseFactor * 0.1 - this.torso.rotation.x) * blend;
-      this.torso.rotation.y += (0.14 - this.torso.rotation.y) * blend;
-      this.head.rotation.x += (0.12 - this.head.rotation.x) * blend;
-      this.head.rotation.y += (-0.06 - this.head.rotation.y) * blend;
+        this.torso.rotation.x += (-(0.72 + tuckPulse * 0.24) - this.torso.rotation.x) * blend;
+        this.torso.rotation.y += (0 - this.torso.rotation.y) * blend;
+        this.head.rotation.x += (0.45 - this.head.rotation.x) * blend;
+        this.head.rotation.y += (0 - this.head.rotation.y) * blend;
 
-      // Explosive high lead knee tuck, trailing leg stretched back
-      this.leftLeg.hip.rotation.x += (1.06 + riseFactor * 0.12 - this.leftLeg.hip.rotation.x) * blend;
-      this.leftLeg.knee.rotation.x += (-1.45 - this.leftLeg.knee.rotation.x) * blend;
-      this.leftLeg.ankle.rotation.x += (0.42 - this.leftLeg.ankle.rotation.x) * blend;
+        this.leftLeg.hip.rotation.x += (1.18 - this.leftLeg.hip.rotation.x) * blend;
+        this.leftLeg.knee.rotation.x += (-1.58 - this.leftLeg.knee.rotation.x) * blend;
+        this.leftLeg.ankle.rotation.x += (0.35 - this.leftLeg.ankle.rotation.x) * blend;
 
-      this.rightLeg.hip.rotation.x += (-0.56 - this.rightLeg.hip.rotation.x) * blend;
-      this.rightLeg.knee.rotation.x += (-0.38 - this.rightLeg.knee.rotation.x) * blend;
-      this.rightLeg.ankle.rotation.x += (-0.32 - this.rightLeg.ankle.rotation.x) * blend;
+        this.rightLeg.hip.rotation.x += (0.88 - this.rightLeg.hip.rotation.x) * blend;
+        this.rightLeg.knee.rotation.x += (-1.42 - this.rightLeg.knee.rotation.x) * blend;
+        this.rightLeg.ankle.rotation.x += (0.28 - this.rightLeg.ankle.rotation.x) * blend;
 
-      // Arms wide open in parkour balance pose
-      this.leftArm.shoulder.rotation.x += (0.48 - this.leftArm.shoulder.rotation.x) * blend;
-      this.leftArm.shoulder.rotation.z += (-1.02 - this.leftArm.shoulder.rotation.z) * blend;
-      this.leftArm.elbow.rotation.x += (0.52 - this.leftArm.elbow.rotation.x) * blend;
+        this.leftArm.shoulder.rotation.x += (0.88 - this.leftArm.shoulder.rotation.x) * blend;
+        this.leftArm.shoulder.rotation.z += (0.28 - this.leftArm.shoulder.rotation.z) * blend;
+        this.leftArm.elbow.rotation.x += (1.38 - this.leftArm.elbow.rotation.x) * blend;
 
-      this.rightArm.shoulder.rotation.x += (-0.42 - this.rightArm.shoulder.rotation.x) * blend;
-      this.rightArm.shoulder.rotation.z += (1.02 - this.rightArm.shoulder.rotation.z) * blend;
-      this.rightArm.elbow.rotation.x += (0.58 - this.rightArm.elbow.rotation.x) * blend;
-    } else if (isRunning) {
-      // High-fluidity athletic sprint: pelvic sway, counter-twist torso, crisp knee & ankle push-off
-      const s = Math.sin(this.runPhase);
-      const c = Math.cos(this.runPhase);
-      const speedNorm = THREE.MathUtils.clamp((speed - 14) / 20, 0, 1);
-      const forwardLean = -(0.22 + speedNorm * 0.11);
+        this.rightArm.shoulder.rotation.x += (0.76 - this.rightArm.shoulder.rotation.x) * blend;
+        this.rightArm.shoulder.rotation.z += (-0.28 - this.rightArm.shoulder.rotation.z) * blend;
+        this.rightArm.elbow.rotation.x += (1.38 - this.rightArm.elbow.rotation.x) * blend;
+      } else if (!this.isGrounded) {
+        // Explosive parkour leap: high knee drive, open arms for aerial balance
+        const riseFactor = THREE.MathUtils.clamp(this.vy / JUMP_VELOCITY, -1, 1);
+        this.bodyRoot.position.y += (0 - this.bodyRoot.position.y) * blend;
+        this.bodyRoot.rotation.x += (0 - this.bodyRoot.rotation.x) * blend;
 
-      this.bodyRoot.rotation.x += (0 - this.bodyRoot.rotation.x) * blend;
-      this.bodyRoot.position.y = Math.abs(c) * 0.105;
+        this.pelvisGroup.rotation.y += (-0.08 - this.pelvisGroup.rotation.y) * blend;
+        this.pelvisGroup.rotation.z += (0.04 - this.pelvisGroup.rotation.z) * blend;
 
-      // Dynamic pelvic hip counter-rotation & subtle vertical hip drop
-      this.pelvisGroup.rotation.y = -s * 0.12;
-      this.pelvisGroup.rotation.z = c * 0.055;
+        this.torso.rotation.x += (-0.24 + riseFactor * 0.1 - this.torso.rotation.x) * blend;
+        this.torso.rotation.y += (0.14 - this.torso.rotation.y) * blend;
+        this.head.rotation.x += (0.12 - this.head.rotation.x) * blend;
+        this.head.rotation.y += (-0.06 - this.head.rotation.y) * blend;
 
-      // Opposing torso torsion stabilizes the head & amplifies athletic stride
-      this.torso.rotation.x += (forwardLean - this.torso.rotation.x) * blend;
-      this.torso.rotation.y = s * 0.24;
-      this.head.rotation.x = -forwardLean * 0.75;
-      this.head.rotation.y = -s * 0.1;
+        // Explosive high lead knee tuck, trailing leg stretched back
+        this.leftLeg.hip.rotation.x += (1.06 + riseFactor * 0.12 - this.leftLeg.hip.rotation.x) * blend;
+        this.leftLeg.knee.rotation.x += (-1.45 - this.leftLeg.knee.rotation.x) * blend;
+        this.leftLeg.ankle.rotation.x += (0.42 - this.leftLeg.ankle.rotation.x) * blend;
 
-      // Legs: full hip drive, snappy knee recovery, athletic ankle push-off
-      const leftHip = s * 0.96;
-      const rightHip = -s * 0.96;
-      const leftKnee = -Math.max(0.12, (-c * 0.78 + 0.54) * 1.18);
-      const rightKnee = -Math.max(0.12, (c * 0.78 + 0.54) * 1.18);
+        this.rightLeg.hip.rotation.x += (-0.56 - this.rightLeg.hip.rotation.x) * blend;
+        this.rightLeg.knee.rotation.x += (-0.38 - this.rightLeg.knee.rotation.x) * blend;
+        this.rightLeg.ankle.rotation.x += (-0.32 - this.rightLeg.ankle.rotation.x) * blend;
 
-      this.leftLeg.hip.rotation.x = leftHip;
-      this.leftLeg.knee.rotation.x = leftKnee;
-      this.leftLeg.ankle.rotation.x = Math.max(-0.42, Math.min(0.45, -c * 0.36));
+        // Arms wide open in parkour balance pose
+        this.leftArm.shoulder.rotation.x += (0.48 - this.leftArm.shoulder.rotation.x) * blend;
+        this.leftArm.shoulder.rotation.z += (-1.02 - this.leftArm.shoulder.rotation.z) * blend;
+        this.leftArm.elbow.rotation.x += (0.52 - this.leftArm.elbow.rotation.x) * blend;
 
-      this.rightLeg.hip.rotation.x = rightHip;
-      this.rightLeg.knee.rotation.x = rightKnee;
-      this.rightLeg.ankle.rotation.x = Math.max(-0.42, Math.min(0.45, c * 0.36));
+        this.rightArm.shoulder.rotation.x += (-0.42 - this.rightArm.shoulder.rotation.x) * blend;
+        this.rightArm.shoulder.rotation.z += (1.02 - this.rightArm.shoulder.rotation.z) * blend;
+        this.rightArm.elbow.rotation.x += (0.58 - this.rightArm.elbow.rotation.x) * blend;
+      } else if (isRunning) {
+        // High-fluidity athletic sprint: pelvic sway, counter-twist torso, crisp knee & ankle push-off
+        const s = Math.sin(this.runPhase);
+        const c = Math.cos(this.runPhase);
+        const speedNorm = THREE.MathUtils.clamp((speed - 14) / 20, 0, 1);
+        const forwardLean = -(0.22 + speedNorm * 0.11);
 
-      // Arms: opposite phase to legs with tight elbow pump & banking flare
-      const bankArmBias = this.tilt * 0.45;
-      this.leftArm.shoulder.rotation.x = -s * 0.98;
-      this.leftArm.shoulder.rotation.z += (-0.12 + bankArmBias - this.leftArm.shoulder.rotation.z) * blend;
-      this.leftArm.elbow.rotation.x = 1.1 + Math.max(0, -s) * 0.46;
-      this.leftArm.hand.rotation.x = -0.15;
+        this.bodyRoot.rotation.x += (0 - this.bodyRoot.rotation.x) * blend;
+        this.bodyRoot.position.y = Math.abs(c) * 0.105;
 
-      this.rightArm.shoulder.rotation.x = s * 0.98;
-      this.rightArm.shoulder.rotation.z += (0.12 + bankArmBias - this.rightArm.shoulder.rotation.z) * blend;
-      this.rightArm.elbow.rotation.x = 1.1 + Math.max(0, s) * 0.46;
-      this.rightArm.hand.rotation.x = -0.15;
-    } else {
-      // Confident READY showcase stance highlighting back jersey name/number & character switch pop
-      const breathe = Math.sin(this.runPhase);
-      const popLift = Math.sin(this.selectionPulse * Math.PI) * 0.14;
-      const popTwist = Math.sin(this.selectionPulse * Math.PI * 2) * 0.18;
+        // Dynamic pelvic hip counter-rotation & subtle vertical hip drop
+        this.pelvisGroup.rotation.y = -s * 0.12;
+        this.pelvisGroup.rotation.z = c * 0.055;
 
-      this.bodyRoot.rotation.x = 0;
-      this.bodyRoot.position.y = breathe * 0.022 + popLift;
+        // Opposing torso torsion stabilizes the head & amplifies athletic stride
+        this.torso.rotation.x += (forwardLean - this.torso.rotation.x) * blend;
+        this.torso.rotation.y = s * 0.24;
+        this.head.rotation.x = -forwardLean * 0.75;
+        this.head.rotation.y = -s * 0.1;
 
-      this.pelvisGroup.rotation.y = 0.06 + popTwist * 0.5;
-      this.pelvisGroup.rotation.z = breathe * 0.015;
+        // Legs: full hip drive, snappy knee recovery, athletic ankle push-off
+        const leftHip = s * 0.96;
+        const rightHip = -s * 0.96;
+        const leftKnee = -Math.max(0.12, (-c * 0.78 + 0.54) * 1.18);
+        const rightKnee = -Math.max(0.12, (c * 0.78 + 0.54) * 1.18);
 
-      this.torso.rotation.x = -0.05 + breathe * 0.02;
-      this.torso.rotation.y = 0.05 + breathe * 0.03 + popTwist;
-      this.head.rotation.x = 0.04;
-      this.head.rotation.y = -0.06 - popTwist * 0.4;
+        this.leftLeg.hip.rotation.x = leftHip;
+        this.leftLeg.knee.rotation.x = leftKnee;
+        this.leftLeg.ankle.rotation.x = Math.max(-0.42, Math.min(0.45, -c * 0.36));
 
-      this.leftLeg.hip.rotation.x = 0.12;
-      this.leftLeg.knee.rotation.x = -0.2;
-      this.leftLeg.ankle.rotation.x = 0.06;
+        this.rightLeg.hip.rotation.x = rightHip;
+        this.rightLeg.knee.rotation.x = rightKnee;
+        this.rightLeg.ankle.rotation.x = Math.max(-0.42, Math.min(0.45, c * 0.36));
 
-      this.rightLeg.hip.rotation.x = -0.12;
-      this.rightLeg.knee.rotation.x = -0.15;
-      this.rightLeg.ankle.rotation.x = 0.04;
+        // Arms: opposite phase to legs with tight elbow pump & banking flare
+        const bankArmBias = this.tilt * 0.45;
+        this.leftArm.shoulder.rotation.x = -s * 0.98;
+        this.leftArm.shoulder.rotation.z += (-0.12 + bankArmBias - this.leftArm.shoulder.rotation.z) * blend;
+        this.leftArm.elbow.rotation.x = 1.1 + Math.max(0, -s) * 0.46;
+        this.leftArm.hand.rotation.x = -0.15;
 
-      this.leftArm.shoulder.rotation.x = 0.1 + breathe * 0.04;
-      this.leftArm.shoulder.rotation.z = -0.16 - popLift * 1.4;
-      this.leftArm.elbow.rotation.x = 0.44;
+        this.rightArm.shoulder.rotation.x = s * 0.98;
+        this.rightArm.shoulder.rotation.z += (0.12 + bankArmBias - this.rightArm.shoulder.rotation.z) * blend;
+        this.rightArm.elbow.rotation.x = 1.1 + Math.max(0, s) * 0.46;
+        this.rightArm.hand.rotation.x = -0.15;
+      } else {
+        // Confident READY showcase stance highlighting back jersey name/number & character switch pop
+        const breathe = Math.sin(this.runPhase);
+        const popLift = Math.sin(this.selectionPulse * Math.PI) * 0.14;
+        const popTwist = Math.sin(this.selectionPulse * Math.PI * 2) * 0.18;
 
-      this.rightArm.shoulder.rotation.x = -0.08 - breathe * 0.04;
-      this.rightArm.shoulder.rotation.z = 0.16 + popLift * 1.4;
-      this.rightArm.elbow.rotation.x = 0.38;
+        this.bodyRoot.rotation.x = 0;
+        this.bodyRoot.position.y = breathe * 0.022 + popLift;
+
+        this.pelvisGroup.rotation.y = 0.06 + popTwist * 0.5;
+        this.pelvisGroup.rotation.z = breathe * 0.015;
+
+        this.torso.rotation.x = -0.05 + breathe * 0.02;
+        this.torso.rotation.y = 0.05 + breathe * 0.03 + popTwist;
+        this.head.rotation.x = 0.04;
+        this.head.rotation.y = -0.06 - popTwist * 0.4;
+
+        this.leftLeg.hip.rotation.x = 0.12;
+        this.leftLeg.knee.rotation.x = -0.2;
+        this.leftLeg.ankle.rotation.x = 0.06;
+
+        this.rightLeg.hip.rotation.x = -0.12;
+        this.rightLeg.knee.rotation.x = -0.15;
+        this.rightLeg.ankle.rotation.x = 0.04;
+
+        this.leftArm.shoulder.rotation.x = 0.1 + breathe * 0.04;
+        this.leftArm.shoulder.rotation.z = -0.16 - popLift * 1.4;
+        this.leftArm.elbow.rotation.x = 0.44;
+
+        this.rightArm.shoulder.rotation.x = -0.08 - breathe * 0.04;
+        this.rightArm.shoulder.rotation.z = 0.16 + popLift * 1.4;
+        this.rightArm.elbow.rotation.x = 0.38;
       }
     }
 
     // Keep contact shadow planted cleanly on surface beneath runner
     const heightAboveGround = Math.max(0, this.group.position.y - this.groundY);
-    const shadowScale = THREE.MathUtils.clamp(1 - heightAboveGround * 0.14, 0.42, 1);
+    const shadowScale = THREE.MathUtils.clamp(1 - heightAboveGround * 0.14, 0.34, 1);
     this.shadowMesh.position.set(this.group.position.x, this.groundY + 0.03, this.group.position.z);
     this.shadowMesh.scale.setScalar(shadowScale);
     (this.shadowMesh.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.clamp(
-      0.38 - heightAboveGround * 0.06,
-      0.08,
+      0.38 - heightAboveGround * 0.055,
+      0.06,
       0.38
     );
   }
@@ -1242,6 +1533,10 @@ export class Player {
   public getCollectCenter(out: THREE.Vector3): THREE.Vector3 {
     const centerY = this.group.position.y + (this.isSliding ? 0.55 : 0.95);
     return out.set(this.group.position.x, centerY, this.group.position.z);
+  }
+
+  public getFeetPosition(out: THREE.Vector3): THREE.Vector3 {
+    return out.set(this.group.position.x, this.group.position.y, this.group.position.z);
   }
 
   public getBounds(): PlayerBounds {
@@ -1267,9 +1562,13 @@ export class Player {
     this.slideTimer = 0;
     this.pendingSlide = false;
     this.runPhase = 0;
+    this.fxElapsed = 0;
     this.tilt = 0;
     this.rollAngle = 0;
     this.selectionPulse = 0;
+    this.setShieldActive(false);
+    this.setJetpackActive(false);
+    this.setSuperJumpActive(false);
     this.group.position.set(0, 0, 0);
     this.bodyRoot.rotation.set(0, 0, 0);
     this.bodyRoot.scale.set(1, 1, 1);

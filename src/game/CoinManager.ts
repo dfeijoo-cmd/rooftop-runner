@@ -5,25 +5,40 @@ import type { CoinSpawnPattern } from './TrackManager';
 
 export type SpecialCollectibleType = 'pizza' | 'burger' | 'football' | 'volleyball';
 export type CollectibleType = 'coin' | SpecialCollectibleType;
+export type PowerUpType = 'magnet' | 'shield' | 'superjump' | 'jetpack';
 
 export type OnCollectCallback = (
   points: number,
   label?: string,
-  type?: CollectibleType
+  type?: CollectibleType,
+  position?: THREE.Vector3
 ) => void;
 
-const COIN_POOL_SIZE = 150;
-const SPECIAL_PER_TYPE = 6;
+export type OnPowerUpCallback = (
+  type: PowerUpType,
+  position: THREE.Vector3
+) => void;
+
+export interface CoinUpdateOptions {
+  magnetActive?: boolean;
+  magnetRadiusMultiplier?: number;
+}
+
+const COIN_POOL_SIZE = 180;
+const SPECIAL_PER_TYPE = 8;
+const POWERUP_PER_TYPE = 2;
 const RECYCLE_Z = 18;
 const MAGNET_RADIUS = 1.85;
-const MAGNET_RADIUS_SQ = MAGNET_RADIUS * MAGNET_RADIUS;
 const SPECIAL_MAGNET_RADIUS = 2.25;
-const SPECIAL_MAGNET_RADIUS_SQ = SPECIAL_MAGNET_RADIUS * SPECIAL_MAGNET_RADIUS;
+const POWERUP_MAGNET_RADIUS = 11.8;
 const COLLECT_RADIUS = 1.12;
 const COLLECT_RADIUS_SQ = COLLECT_RADIUS * COLLECT_RADIUS;
 const SPECIAL_COLLECT_RADIUS = 1.25;
 const SPECIAL_COLLECT_RADIUS_SQ = SPECIAL_COLLECT_RADIUS * SPECIAL_COLLECT_RADIUS;
-const MAGNET_SPEED = 14.5;
+const POWERUP_COLLECT_RADIUS = 1.35;
+const POWERUP_COLLECT_RADIUS_SQ = POWERUP_COLLECT_RADIUS * POWERUP_COLLECT_RADIUS;
+const MAGNET_SPEED = 15.0;
+const ACTIVE_MAGNET_SPEED = 32.0;
 const ROTATION_SPEED = 3.2;
 
 interface PooledCoin {
@@ -45,12 +60,48 @@ interface PooledSpecial {
   phase: number;
 }
 
+interface PooledPowerUp {
+  type: PowerUpType;
+  group: THREE.Group;
+  spinTarget: THREE.Object3D;
+  auraRing: THREE.Object3D;
+  active: boolean;
+  baseY: number;
+  phase: number;
+}
+
 const SPECIAL_ORDER: readonly SpecialCollectibleType[] = [
   'pizza',
   'football',
   'burger',
   'volleyball'
 ];
+
+const POWERUP_ORDER: readonly PowerUpType[] = [
+  'magnet',
+  'shield',
+  'superjump',
+  'jetpack'
+];
+
+function createBeveledCoinGeometry(): THREE.LatheGeometry {
+  // Sleek beveled medallion coin: radius ~0.36, thickness ~0.09 (proportional to runner)
+  const profile = [
+    new THREE.Vector2(0.0, -0.036),
+    new THREE.Vector2(0.24, -0.036),
+    new THREE.Vector2(0.28, -0.048),
+    new THREE.Vector2(0.335, -0.048),
+    new THREE.Vector2(0.36, -0.024),
+    new THREE.Vector2(0.36, 0.024),
+    new THREE.Vector2(0.335, 0.048),
+    new THREE.Vector2(0.28, 0.048),
+    new THREE.Vector2(0.24, 0.036),
+    new THREE.Vector2(0.0, 0.036)
+  ];
+  const geo = new THREE.LatheGeometry(profile, 22);
+  geo.rotateX(Math.PI / 2);
+  return geo;
+}
 
 export class CoinManager {
   public readonly group = new THREE.Group();
@@ -64,26 +115,42 @@ export class CoinManager {
     volleyball: []
   };
   private readonly allSpecials: PooledSpecial[] = [];
+  private readonly powerUpPools: Record<PowerUpType, PooledPowerUp[]> = {
+    magnet: [],
+    shield: [],
+    superjump: [],
+    jetpack: []
+  };
+  private readonly allPowerUps: PooledPowerUp[] = [];
   private readonly spawnedPatternIds = new Set<number>();
   private readonly onCollect: OnCollectCallback;
+  private readonly onPowerUp?: OnPowerUpCallback;
+  private readonly collectPos = new THREE.Vector3();
   private elapsed = 0;
   private patternCounter = 0;
   private specialCycleCursor = 0;
+  private powerUpCycleCursor = 0;
+  private nextPowerUpDistance = 110;
 
-  constructor(onCollect: OnCollectCallback, textures?: TextureFactory) {
+  constructor(
+    onCollect: OnCollectCallback,
+    textures?: TextureFactory,
+    onPowerUp?: OnPowerUpCallback
+  ) {
     this.onCollect = onCollect;
+    this.onPowerUp = onPowerUp;
     this.textures = textures ?? new TextureFactory(4);
 
-    // --- 1. Standard Golden Coin Pool (+1) ---
-    const coinGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.11, 16);
-    coinGeo.rotateX(Math.PI / 2);
+    // --- 1. Standard Golden Coin Pool (+1, radius ~0.36 beveled metallic rim) ---
+    const coinGeo = createBeveledCoinGeometry();
 
     const coinMat = new THREE.MeshStandardMaterial({
-      color: 0xfbbf24,
-      emissive: 0xd97706,
-      emissiveIntensity: 0.36,
-      metalness: 0.86,
-      roughness: 0.22
+      color: 0xf7c52b,
+      emissive: 0xa66a00,
+      emissiveIntensity: 0.22,
+      metalness: 0.9,
+      roughness: 0.19,
+      envMapIntensity: 1.05
     });
 
     for (let i = 0; i < COIN_POOL_SIZE; i++) {
@@ -100,6 +167,9 @@ export class CoinManager {
 
     // --- 2. Special 3D Collectibles Pools (Pizza, Burger, Football, Volleyball) ---
     this.buildSpecialPools();
+
+    // --- 3. 4 Active 3D Power-Ups Pool (Magnet, Shield, Super Jump, Jetpack) ---
+    this.buildPowerUpPools();
   }
 
   private buildSpecialPools(): void {
@@ -451,6 +521,271 @@ export class CoinManager {
     }
   }
 
+  private buildPowerUpPools(): void {
+    const auraGeo = new THREE.TorusGeometry(0.64, 0.036, 10, 32);
+
+    // 1. Magnet (red/silver horseshoe)
+    const magnetRedMat = new THREE.MeshStandardMaterial({
+      color: 0xd91c24,
+      emissive: 0x7a0c10,
+      emissiveIntensity: 0.25,
+      metalness: 0.52,
+      roughness: 0.28,
+      envMapIntensity: 0.9
+    });
+    const magnetSilverMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      metalness: 0.9,
+      roughness: 0.18,
+      envMapIntensity: 1.1
+    });
+    const magnetAuraMat = new THREE.MeshStandardMaterial({
+      color: 0xff3b3b,
+      emissive: 0xd91c24,
+      emissiveIntensity: 1.35,
+      roughness: 0.25
+    });
+    const horseshoeArchGeo = new THREE.TorusGeometry(0.28, 0.09, 10, 22, Math.PI);
+    const magnetLegGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.2, 12);
+    const magnetTipGeo = new THREE.CylinderGeometry(0.095, 0.095, 0.13, 12);
+
+    // 2. Shield (translucent azure/gold orb + crest emblem)
+    const shieldCoreMat = new THREE.MeshStandardMaterial({
+      color: 0x0b5ed7,
+      emissive: 0x004d98,
+      emissiveIntensity: 0.65,
+      metalness: 0.72,
+      roughness: 0.2
+    });
+    const shieldGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xf5c418,
+      emissive: 0xb88600,
+      emissiveIntensity: 0.35,
+      metalness: 0.88,
+      roughness: 0.2
+    });
+    const shieldGlassMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false
+    });
+    const shieldAuraMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.35,
+      roughness: 0.2
+    });
+    const shieldOrbGeo = new THREE.SphereGeometry(0.45, 20, 16);
+    const shieldEmblemGeo = new THREE.OctahedronGeometry(0.26, 0);
+
+    // 3. Super Jump (golden / blaugrana winged boots)
+    const bootGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xf5c418,
+      emissive: 0xa67400,
+      emissiveIntensity: 0.3,
+      metalness: 0.84,
+      roughness: 0.22
+    });
+    const bootBlueMat = new THREE.MeshStandardMaterial({
+      color: 0x004d98,
+      metalness: 0.48,
+      roughness: 0.34
+    });
+    const bootGranaMat = new THREE.MeshStandardMaterial({
+      color: 0xa50044,
+      metalness: 0.48,
+      roughness: 0.34
+    });
+    const superJumpAuraMat = new THREE.MeshStandardMaterial({
+      color: 0xf5c418,
+      emissive: 0xd99b00,
+      emissiveIntensity: 1.35,
+      roughness: 0.22
+    });
+    const bootUpperGeo = new THREE.CapsuleGeometry(0.11, 0.24, 8, 12);
+    bootUpperGeo.rotateX(Math.PI / 2);
+    const bootCollarGeo = new THREE.CylinderGeometry(0.1, 0.11, 0.16, 12);
+    const bootWingGeo = new THREE.BoxGeometry(0.26, 0.08, 0.03);
+
+    // 4. Jetpack (twin blaugrana rocket pack)
+    const jpBlueMat = new THREE.MeshStandardMaterial({
+      color: 0x004d98,
+      emissive: 0x00264d,
+      emissiveIntensity: 0.3,
+      metalness: 0.72,
+      roughness: 0.26
+    });
+    const jpGranaMat = new THREE.MeshStandardMaterial({
+      color: 0xa50044,
+      emissive: 0x4d0020,
+      emissiveIntensity: 0.3,
+      metalness: 0.72,
+      roughness: 0.26
+    });
+    const jpFlameMat = new THREE.MeshStandardMaterial({
+      color: 0xff9f1c,
+      emissive: 0xff6b00,
+      emissiveIntensity: 1.6,
+      roughness: 0.2
+    });
+    const jetpackAuraMat = new THREE.MeshStandardMaterial({
+      color: 0xff6b00,
+      emissive: 0xe63917,
+      emissiveIntensity: 1.35,
+      roughness: 0.22
+    });
+    const jpTankGeo = new THREE.CylinderGeometry(0.12, 0.13, 0.5, 14);
+    const jpNoseGeo = new THREE.ConeGeometry(0.12, 0.18, 14);
+    const jpFlameGeo = new THREE.ConeGeometry(0.09, 0.24, 10);
+    jpFlameGeo.rotateX(Math.PI);
+
+    for (let i = 0; i < POWERUP_PER_TYPE; i++) {
+      // --- Magnet ---
+      const magGroup = new THREE.Group();
+      const magBody = new THREE.Group();
+      const arch = new THREE.Mesh(horseshoeArchGeo, magnetRedMat);
+      arch.position.y = 0.1;
+      magBody.add(arch);
+      for (const side of [-1, 1] as const) {
+        const leg = new THREE.Mesh(magnetLegGeo, magnetRedMat);
+        leg.position.set(side * 0.28, 0.0, 0);
+        magBody.add(leg);
+        const tip = new THREE.Mesh(magnetTipGeo, magnetSilverMat);
+        tip.position.set(side * 0.28, -0.16, 0);
+        magBody.add(tip);
+      }
+      magBody.rotation.z = 0.2;
+      magGroup.add(magBody);
+
+      const magAura = new THREE.Mesh(auraGeo, magnetAuraMat);
+      magAura.rotation.x = 0.45;
+      magGroup.add(magAura);
+      magGroup.visible = false;
+      this.group.add(magGroup);
+
+      const magSlot: PooledPowerUp = {
+        type: 'magnet',
+        group: magGroup,
+        spinTarget: magBody,
+        auraRing: magAura,
+        active: false,
+        baseY: 1.35,
+        phase: i * 1.4
+      };
+      this.powerUpPools.magnet.push(magSlot);
+      this.allPowerUps.push(magSlot);
+
+      // --- Shield ---
+      const shGroup = new THREE.Group();
+      const shBody = new THREE.Group();
+      const shCore = new THREE.Mesh(shieldEmblemGeo, shieldCoreMat);
+      shCore.scale.set(0.95, 1.35, 0.55);
+      shBody.add(shCore);
+      const shRim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.32, 0.04, 8, 22),
+        shieldGoldMat
+      );
+      shBody.add(shRim);
+      const shOrb = new THREE.Mesh(shieldOrbGeo, shieldGlassMat);
+      shBody.add(shOrb);
+      shGroup.add(shBody);
+
+      const shAura = new THREE.Mesh(auraGeo, shieldAuraMat);
+      shAura.rotation.x = -0.45;
+      shGroup.add(shAura);
+      shGroup.visible = false;
+      this.group.add(shGroup);
+
+      const shSlot: PooledPowerUp = {
+        type: 'shield',
+        group: shGroup,
+        spinTarget: shBody,
+        auraRing: shAura,
+        active: false,
+        baseY: 1.35,
+        phase: i * 1.4 + 0.8
+      };
+      this.powerUpPools.shield.push(shSlot);
+      this.allPowerUps.push(shSlot);
+
+      // --- Super Jump ---
+      const sjGroup = new THREE.Group();
+      const sjBody = new THREE.Group();
+      for (const side of [-1, 1] as const) {
+        const boot = new THREE.Group();
+        boot.position.set(side * 0.19, side < 0 ? 0.05 : -0.05, 0);
+        boot.rotation.x = -0.2;
+        const shoe = new THREE.Mesh(bootUpperGeo, bootGoldMat);
+        boot.add(shoe);
+        const collar = new THREE.Mesh(bootCollarGeo, side < 0 ? bootBlueMat : bootGranaMat);
+        collar.position.set(0, 0.12, 0.07);
+        boot.add(collar);
+        const wing = new THREE.Mesh(bootWingGeo, side < 0 ? bootBlueMat : bootGranaMat);
+        wing.position.set(side * 0.16, 0.14, 0.06);
+        wing.rotation.z = side * 0.35;
+        boot.add(wing);
+        sjBody.add(boot);
+      }
+      sjGroup.add(sjBody);
+
+      const sjAura = new THREE.Mesh(auraGeo, superJumpAuraMat);
+      sjAura.rotation.x = 0.5;
+      sjGroup.add(sjAura);
+      sjGroup.visible = false;
+      this.group.add(sjGroup);
+
+      const sjSlot: PooledPowerUp = {
+        type: 'superjump',
+        group: sjGroup,
+        spinTarget: sjBody,
+        auraRing: sjAura,
+        active: false,
+        baseY: 1.35,
+        phase: i * 1.4 + 1.6
+      };
+      this.powerUpPools.superjump.push(sjSlot);
+      this.allPowerUps.push(sjSlot);
+
+      // --- Jetpack ---
+      const jpGroup = new THREE.Group();
+      const jpBody = new THREE.Group();
+      for (const side of [-1, 1] as const) {
+        const tank = new THREE.Mesh(jpTankGeo, side < 0 ? jpBlueMat : jpGranaMat);
+        tank.position.set(side * 0.15, 0, 0);
+        jpBody.add(tank);
+        const nose = new THREE.Mesh(jpNoseGeo, shieldGoldMat);
+        nose.position.set(side * 0.15, 0.34, 0);
+        jpBody.add(nose);
+        const flame = new THREE.Mesh(jpFlameGeo, jpFlameMat);
+        flame.position.set(side * 0.15, -0.35, 0);
+        jpBody.add(flame);
+      }
+      const jpStrap = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.09, 0.09), shieldGoldMat);
+      jpBody.add(jpStrap);
+      jpBody.rotation.z = -0.18;
+      jpGroup.add(jpBody);
+
+      const jpAura = new THREE.Mesh(auraGeo, jetpackAuraMat);
+      jpAura.rotation.x = -0.5;
+      jpGroup.add(jpAura);
+      jpGroup.visible = false;
+      this.group.add(jpGroup);
+
+      const jpSlot: PooledPowerUp = {
+        type: 'jetpack',
+        group: jpGroup,
+        spinTarget: jpBody,
+        auraRing: jpAura,
+        active: false,
+        baseY: 1.4,
+        phase: i * 1.4 + 2.4
+      };
+      this.powerUpPools.jetpack.push(jpSlot);
+      this.allPowerUps.push(jpSlot);
+    }
+  }
+
   private acquireCoin(): PooledCoin | null {
     for (let i = 0; i < this.pool.length; i++) {
       if (!this.pool[i].active) {
@@ -474,6 +809,18 @@ export class CoinManager {
     return null;
   }
 
+  private acquirePowerUp(type: PowerUpType): PooledPowerUp | null {
+    const bucket = this.powerUpPools[type];
+    for (let i = 0; i < bucket.length; i++) {
+      if (!bucket[i].active) {
+        bucket[i].active = true;
+        bucket[i].group.visible = true;
+        return bucket[i];
+      }
+    }
+    return null;
+  }
+
   private nextSpecialType(patternType: CoinSpawnPattern['type']): SpecialCollectibleType {
     const candidate = SPECIAL_ORDER[this.specialCycleCursor % SPECIAL_ORDER.length];
     this.specialCycleCursor++;
@@ -484,7 +831,49 @@ export class CoinManager {
     return candidate;
   }
 
-  public syncSpawns(patterns: readonly CoinSpawnPattern[]): void {
+  private nextPowerUpType(): PowerUpType {
+    const candidate = POWERUP_ORDER[this.powerUpCycleCursor % POWERUP_ORDER.length];
+    this.powerUpCycleCursor++;
+    return candidate;
+  }
+
+  /**
+   * Generates a high-altitude aerial line of coins and sports balls at Jetpack
+   * flight altitude (y ~ 7.05) directly ahead of the flying runner.
+   */
+  public spawnJetpackWave(lane: -1 | 0 | 1, zStart: number, count = 7, spacing = 2.6): void {
+    const x = lane * LANE_WIDTH;
+    const aerialY = 7.05;
+    const midIndex = Math.floor(count / 2);
+
+    for (let c = 0; c < count; c++) {
+      const z = zStart - c * spacing;
+      if (c === midIndex) {
+        const ballType: SpecialCollectibleType =
+          this.specialCycleCursor % 2 === 0 ? 'football' : 'volleyball';
+        this.specialCycleCursor++;
+        const special = this.acquireSpecial(ballType);
+        if (special) {
+          special.baseY = aerialY + 0.1;
+          special.phase = c * 0.6;
+          special.group.position.set(x, special.baseY, z);
+          special.spinTarget.rotation.y = special.phase;
+          continue;
+        }
+      }
+
+      const coin = this.acquireCoin();
+      if (!coin) break;
+      coin.baseY = aerialY;
+      coin.phase = c * 0.4;
+      coin.mesh.position.set(x, aerialY, z);
+      coin.mesh.rotation.y = coin.phase;
+    }
+  }
+
+  public syncSpawns(patterns: readonly CoinSpawnPattern[], currentDistance = 0): void {
+    let spawnedPowerUpThisPass = false;
+
     for (let i = 0; i < patterns.length; i++) {
       const pat = patterns[i];
       if (this.spawnedPatternIds.has(pat.id)) continue;
@@ -495,15 +884,31 @@ export class CoinManager {
       const count = pat.count;
       const denom = Math.max(1, count - 1);
 
+      // Spawn a 3D Power-Up every ~120-180m in a guaranteed safe lane/roof position
+      let powerUpIndex = -1;
+      if (
+        !spawnedPowerUpThisPass &&
+        currentDistance >= this.nextPowerUpDistance &&
+        (pat.type === 'line' || pat.type === 'train_roof') &&
+        count >= 3 &&
+        pat.startZ < -32
+      ) {
+        powerUpIndex = Math.floor(count / 2);
+        spawnedPowerUpThisPass = true;
+        this.nextPowerUpDistance = currentDistance + 120 + Math.random() * 60;
+      }
+
       // Periodically place a 3D special collectible (Pizza, Burger, Football, Volleyball)
       // on jump arc peaks, train rooftops, and select lane lines
       let specialIndex = -1;
-      if (pat.type === 'arc' && count >= 3) {
-        specialIndex = Math.floor(count / 2); // peak of jump arc!
-      } else if (pat.type === 'train_roof' && this.patternCounter % 2 === 0 && count >= 3) {
-        specialIndex = Math.floor(count / 2);
-      } else if (pat.type === 'line' && this.patternCounter % 2 === 1 && count >= 4) {
-        specialIndex = count - 1;
+      if (powerUpIndex === -1) {
+        if (pat.type === 'arc' && count >= 3) {
+          specialIndex = Math.floor(count / 2);
+        } else if (pat.type === 'train_roof' && this.patternCounter % 2 === 0 && count >= 3) {
+          specialIndex = Math.floor(count / 2);
+        } else if (pat.type === 'line' && this.patternCounter % 2 === 1 && count >= 4) {
+          specialIndex = count - 1;
+        }
       }
 
       for (let c = 0; c < count; c++) {
@@ -513,6 +918,18 @@ export class CoinManager {
           const t = c / denom;
           const arc = 4 * t * (1 - t);
           y = pat.baseY + arc * (pat.arcPeakY - pat.baseY);
+        }
+
+        if (c === powerUpIndex) {
+          const pType = this.nextPowerUpType();
+          const pu = this.acquirePowerUp(pType);
+          if (pu) {
+            pu.baseY = y + 0.25;
+            pu.phase = c * 0.5 + pat.id * 0.4;
+            pu.group.position.set(x, pu.baseY, z);
+            pu.spinTarget.rotation.y = pu.phase;
+            continue;
+          }
         }
 
         if (c === specialIndex) {
@@ -551,12 +968,26 @@ export class CoinManager {
     }
   }
 
-  public update(dt: number, speed: number, playerCenter: THREE.Vector3): void {
+  public update(
+    dt: number,
+    speed: number,
+    playerCenter: THREE.Vector3,
+    options?: CoinUpdateOptions
+  ): void {
     this.elapsed += dt;
     const dz = speed * dt;
     const px = playerCenter.x;
     const py = playerCenter.y;
     const pz = playerCenter.z;
+
+    const magnetActive = Boolean(options?.magnetActive);
+    const radiusMul = options?.magnetRadiusMultiplier ?? 1.0;
+
+    const coinMagnetR = (magnetActive ? POWERUP_MAGNET_RADIUS : MAGNET_RADIUS) * radiusMul;
+    const coinMagnetRSq = coinMagnetR * coinMagnetR;
+    const specialMagnetR = (magnetActive ? POWERUP_MAGNET_RADIUS : SPECIAL_MAGNET_RADIUS) * radiusMul;
+    const specialMagnetRSq = specialMagnetR * specialMagnetR;
+    const pullSpeed = magnetActive ? ACTIVE_MAGNET_SPEED : MAGNET_SPEED;
 
     // Update standard golden coins (+1)
     for (let i = 0; i < this.pool.length; i++) {
@@ -575,15 +1006,16 @@ export class CoinManager {
       const distSq = dx * dx + dy * dy + dzToPlayer * dzToPlayer;
 
       if (distSq < COLLECT_RADIUS_SQ) {
+        this.collectPos.copy(pos);
         coin.active = false;
         coin.mesh.visible = false;
-        this.onCollect(1, undefined, 'coin');
+        this.onCollect(1, undefined, 'coin', this.collectPos);
         continue;
       }
 
-      if (distSq < MAGNET_RADIUS_SQ) {
+      if (distSq < coinMagnetRSq) {
         const invDist = 1 / Math.max(0.001, Math.sqrt(distSq));
-        const step = Math.min(1, MAGNET_SPEED * dt * invDist);
+        const step = Math.min(1, pullSpeed * dt * invDist);
         pos.x += dx * step;
         pos.y += dy * step;
         pos.z += dzToPlayer * step;
@@ -606,7 +1038,7 @@ export class CoinManager {
       pos.z += dz;
 
       // Smooth spin + gentle vertical bobbing
-      item.spinTarget.rotation.y += (ROTATION_SPEED * 0.72) * dt;
+      item.spinTarget.rotation.y += ROTATION_SPEED * 0.72 * dt;
       if (item.type === 'football' || item.type === 'volleyball') {
         item.spinTarget.rotation.x += 1.45 * dt;
       }
@@ -623,15 +1055,16 @@ export class CoinManager {
       const distSq = dx * dx + dy * dy + dzToPlayer * dzToPlayer;
 
       if (distSq < SPECIAL_COLLECT_RADIUS_SQ) {
+        this.collectPos.copy(pos);
         item.active = false;
         item.group.visible = false;
-        this.onCollect(item.points, item.label, item.type);
+        this.onCollect(item.points, item.label, item.type, this.collectPos);
         continue;
       }
 
-      if (distSq < SPECIAL_MAGNET_RADIUS_SQ) {
+      if (distSq < specialMagnetRSq) {
         const invDist = 1 / Math.max(0.001, Math.sqrt(distSq));
-        const step = Math.min(1, MAGNET_SPEED * 1.15 * dt * invDist);
+        const step = Math.min(1, pullSpeed * 1.1 * dt * invDist);
         pos.x += dx * step;
         pos.y += dy * step;
         pos.z += dzToPlayer * step;
@@ -644,12 +1077,46 @@ export class CoinManager {
         item.group.visible = false;
       }
     }
+
+    // Update 4 active 3D Power-Ups
+    for (let i = 0; i < this.allPowerUps.length; i++) {
+      const pu = this.allPowerUps[i];
+      if (!pu.active) continue;
+
+      const pos = pu.group.position;
+      pos.z += dz;
+
+      pu.spinTarget.rotation.y += 2.6 * dt;
+      pu.auraRing.rotation.z += 2.8 * dt;
+      pu.auraRing.rotation.y -= 1.8 * dt;
+      pos.y = pu.baseY + Math.sin(this.elapsed * 4.2 + pu.phase) * 0.14;
+
+      const dx = px - pos.x;
+      const dy = py - pos.y;
+      const dzToPlayer = pz - pos.z;
+      const distSq = dx * dx + dy * dy + dzToPlayer * dzToPlayer;
+
+      if (distSq < POWERUP_COLLECT_RADIUS_SQ) {
+        this.collectPos.copy(pos);
+        pu.active = false;
+        pu.group.visible = false;
+        this.onPowerUp?.(pu.type, this.collectPos);
+        continue;
+      }
+
+      if (pos.z > RECYCLE_Z) {
+        pu.active = false;
+        pu.group.visible = false;
+      }
+    }
   }
 
   public reset(): void {
     this.elapsed = 0;
     this.patternCounter = 0;
     this.specialCycleCursor = 0;
+    this.powerUpCycleCursor = 0;
+    this.nextPowerUpDistance = 110;
     this.spawnedPatternIds.clear();
     for (let i = 0; i < this.pool.length; i++) {
       this.pool[i].active = false;
@@ -658,6 +1125,10 @@ export class CoinManager {
     for (let i = 0; i < this.allSpecials.length; i++) {
       this.allSpecials[i].active = false;
       this.allSpecials[i].group.visible = false;
+    }
+    for (let i = 0; i < this.allPowerUps.length; i++) {
+      this.allPowerUps[i].active = false;
+      this.allPowerUps[i].group.visible = false;
     }
   }
 }

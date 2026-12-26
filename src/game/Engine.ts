@@ -7,15 +7,15 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { StatusBar } from '@capacitor/status-bar';
 import { AssetLoader, DEFAULT_SKY_HDR_PATH } from './AssetLoader';
 import { AudioManager } from './AudioManager';
-import { CityScenery } from './CityScenery';
-import { CoinManager } from './CoinManager';
+import { CityScenery, type CityBiome } from './CityScenery';
+import { CoinManager, type CollectibleType, type PowerUpType } from './CoinManager';
 import { HapticsManager } from './HapticsManager';
 import { InputController } from './InputController';
 import { ParticleSystem } from './ParticleSystem';
-import { Player } from './Player';
+import { Player, type LaneIndex } from './Player';
 import { TextureFactory } from './TextureFactory';
 import { TrackManager } from './TrackManager';
-import { Hud, type GameState } from '../ui/Hud';
+import { Hud, type ActivePowerUpHudItem, type GameState } from '../ui/Hud';
 
 const INITIAL_SPEED = 16;
 const MAX_SPEED = 34;
@@ -23,6 +23,24 @@ const SPEED_RAMP_PER_SEC = 0.24;
 const MAX_DT = 0.05;
 const BASE_FOV = 66;
 const MAX_FOV = 77;
+
+const MAGNET_DURATION = 8.0;
+const SUPER_JUMP_DURATION = 8.0;
+const JETPACK_DURATION = 6.0;
+const FEVER_DURATION = 6.0;
+
+const POWERUP_BURST_COLORS: Record<PowerUpType, number> = {
+  magnet: 0xef4444,
+  shield: 0x38bdf8,
+  superjump: 0xf5c418,
+  jetpack: 0xff6b00
+};
+
+const BIOME_TOAST_LABELS: Record<CityBiome, string> = {
+  avenue: '🏙️ AVENIDA ABIERTA',
+  tunnel: '🚇 TÚNEL URBANO',
+  bridge: '🌉 PUENTE PANORÁMICO'
+};
 
 export class Engine {
   private readonly renderer: THREE.WebGLRenderer;
@@ -50,6 +68,7 @@ export class Engine {
 
   private readonly playerCenter = new THREE.Vector3();
   private readonly impactPos = new THREE.Vector3();
+  private readonly feetPos = new THREE.Vector3();
   private state: GameState = 'READY';
   private rafId: number | null = null;
   private lastTime = 0;
@@ -62,6 +81,20 @@ export class Engine {
   private cameraShake = 0;
   private cameraRoll = 0;
   private prevPlayerX = 0;
+
+  // Active Power-Ups, Fever Kaka's x2, milestones & biome tracking
+  private magnetTimer = 0;
+  private shieldActive = false;
+  private superJumpTimer = 0;
+  private jetpackTimer = 0;
+  private jetpackSpawnCooldown = 0;
+  private postSaveGraceTimer = 0;
+  private feverCharge = 0;
+  private feverTimer = 0;
+  private footTrailCooldown = 0;
+  private nextMilestoneMeters = 250;
+  private lastAnnouncedBiome: CityBiome = 'avenue';
+  private readonly activePowerUpHudBuffer: ActivePowerUpHudItem[] = [];
 
   constructor(canvas: HTMLCanvasElement, uiContainer: HTMLElement) {
     this.audio = new AudioManager();
@@ -121,29 +154,11 @@ export class Engine {
     this.city = new CityScenery(this.textures);
     this.track = new TrackManager(this.textures);
     this.player = new Player(this.textures, initialCharacter);
-    this.coins = new CoinManager((points, label, type) => {
-      if (this.state !== 'PLAYING') return;
-      this.runCoins += points;
-      this.audio.playCoin();
-      this.player.getCollectCenter(this.playerCenter);
-      this.particles.emitCoinBurst(this.playerCenter);
-      if (points > 1) {
-        this.haptics.medium();
-        // Extra celebratory burst slightly elevated for +5 / +10 special collectibles
-        this.impactPos.set(
-          this.playerCenter.x,
-          this.playerCenter.y + 0.25,
-          this.playerCenter.z
-        );
-        this.particles.emitCoinBurst(this.impactPos);
-        if (label) {
-          this.hud.showCollectToast(label, type);
-        }
-      } else {
-        this.haptics.light();
-      }
-      this.hud.updateScore(this.distance, this.runCoins);
-    }, this.textures);
+    this.coins = new CoinManager(
+      (points, label, type, itemPos) => this.handleCollect(points, label, type, itemPos),
+      this.textures,
+      (powerUpType, itemPos) => this.handlePowerUp(powerUpType, itemPos)
+    );
 
     this.scene.add(this.city.group);
     this.scene.add(this.track.group);
@@ -153,7 +168,7 @@ export class Engine {
     this.scene.add(this.particles.group);
 
     // Sync initial safe coin spawns so coins glint immediately behind title screen
-    this.coins.syncSpawns(this.track.getSafeCoinSpawns());
+    this.coins.syncSpawns(this.track.getSafeCoinSpawns(), 0);
 
     // Load photographic CC0 HDRI (sky.hdr) & any optional offline GLB models during READY
     void this.loadRealAssetsAsync();
@@ -220,7 +235,7 @@ export class Engine {
         const wasSliding = this.player.isSliding;
         const wasGrounded = this.player.isGrounded;
         this.player.slide();
-        if (!wasGrounded || (this.player.isSliding && !wasSliding)) {
+        if (!this.player.jetpackActive && (!wasGrounded || (this.player.isSliding && !wasSliding))) {
           this.audio.playSlide();
         }
       },
@@ -235,6 +250,177 @@ export class Engine {
 
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  private handleCollect(
+    basePoints: number,
+    baseLabel?: string,
+    type?: CollectibleType,
+    itemPos?: THREE.Vector3
+  ): void {
+    if (this.state !== 'PLAYING') return;
+
+    const profile = this.player.getProfile();
+    let adjustedPoints = basePoints;
+    let triggerCheer = false;
+
+    // Apply character passive scoring bonuses
+    if (type === 'football' && profile.footballBonusMultiplier > 1) {
+      adjustedPoints = Math.round(basePoints * profile.footballBonusMultiplier);
+      triggerCheer = true;
+    } else if (type === 'volleyball' && profile.volleyballBonusMultiplier > 1) {
+      adjustedPoints = Math.round(basePoints * profile.volleyballBonusMultiplier);
+      triggerCheer = true;
+    } else if ((type === 'pizza' || type === 'burger') && profile.snackBonusMultiplier > 1) {
+      adjustedPoints = Math.round(basePoints * profile.snackBonusMultiplier);
+      triggerCheer = true;
+    }
+
+    // Apply Fever x2 and Super Jump x2 multipliers
+    const activeMult = (this.feverTimer > 0 ? 2 : 1) * (this.superJumpTimer > 0 ? 2 : 1);
+    const totalPoints = adjustedPoints * activeMult;
+
+    this.runCoins += totalPoints;
+    this.audio.playCoin();
+
+    // Emit crisp fine burst right around the item's world position (NOT over player's back)
+    const burstPos = itemPos ?? this.player.getCollectCenter(this.playerCenter);
+    const accentHex =
+      type === 'football'
+        ? 0x004d98
+        : type === 'volleyball'
+          ? 0xf5c418
+          : type === 'pizza' || type === 'burger'
+            ? 0xff7b24
+            : undefined;
+    this.particles.emitCoinBurst(burstPos, accentHex);
+
+    // Charge Fever Kaka's x2 meter (KITO passive charges +35% faster)
+    if (this.feverTimer <= 0) {
+      const baseCharge = type && type !== 'coin' ? 0.14 : 0.04;
+      this.feverCharge = Math.min(1, this.feverCharge + baseCharge * profile.feverChargeMultiplier);
+      if (this.feverCharge >= 1) {
+        this.feverTimer = FEVER_DURATION;
+        this.hud.showCollectToast("🔥 ¡FIEBRE KAKA'S x2!", 'fever');
+        this.hud.showCollectToast(profile.cheerPhrase, 'cheer');
+        this.haptics.medium();
+      }
+    }
+
+    if (type && type !== 'coin') {
+      this.haptics.medium();
+      const itemTag =
+        type === 'pizza'
+          ? 'PIZZA'
+          : type === 'burger'
+            ? 'BURGER'
+            : type === 'football'
+              ? 'BARÇA'
+              : 'VOLEY';
+      const formattedLabel = `+${totalPoints} ${itemTag}`;
+      this.hud.showCollectToast(formattedLabel, type);
+      if (triggerCheer && this.feverTimer <= 0) {
+        this.hud.showCollectToast(profile.cheerPhrase, 'cheer');
+      }
+    } else {
+      this.haptics.light();
+      if (baseLabel) {
+        this.hud.showCollectToast(baseLabel, type);
+      }
+    }
+
+    this.hud.updateScore(this.distance, this.runCoins);
+  }
+
+  private handlePowerUp(type: PowerUpType, itemPos: THREE.Vector3): void {
+    if (this.state !== 'PLAYING') return;
+
+    const profile = this.player.getProfile();
+    this.audio.playCoin();
+    this.haptics.medium();
+    this.particles.emitPowerUpBurst(itemPos, POWERUP_BURST_COLORS[type]);
+
+    if (type === 'magnet') {
+      this.magnetTimer = MAGNET_DURATION;
+      this.hud.showCollectToast('🧲 ¡IMÁN 8s!', 'powerup');
+    } else if (type === 'shield') {
+      this.shieldActive = true;
+      this.player.setShieldActive(true);
+      this.hud.showCollectToast('🛡️ ¡ESCUDO ACTIVO!', 'powerup');
+    } else if (type === 'superjump') {
+      this.superJumpTimer = SUPER_JUMP_DURATION;
+      this.player.setSuperJumpActive(true);
+      this.hud.showCollectToast('👟 ¡SUPER SALTO x2!', 'powerup');
+    } else if (type === 'jetpack') {
+      this.jetpackTimer = JETPACK_DURATION;
+      this.jetpackSpawnCooldown = 0.08;
+      this.player.setJetpackActive(true);
+      this.hud.showCollectToast('🚀 ¡JETPACK!', 'powerup');
+      // Spawn immediate aerial coin & ball row ahead of the soaring runner
+      this.coins.spawnJetpackWave(this.player.lane, -24, 7, 2.6);
+    }
+
+    this.hud.showCollectToast(profile.cheerPhrase, 'cheer');
+    this.syncPowerUpHud();
+  }
+
+  private syncPowerUpHud(): void {
+    this.activePowerUpHudBuffer.length = 0;
+    if (this.magnetTimer > 0) {
+      this.activePowerUpHudBuffer.push({
+        type: 'magnet',
+        remainingRatio: this.magnetTimer / MAGNET_DURATION,
+        label: 'IMÁN'
+      });
+    }
+    if (this.shieldActive) {
+      this.activePowerUpHudBuffer.push({
+        type: 'shield',
+        remainingRatio: 1,
+        label: 'ESCUDO'
+      });
+    }
+    if (this.superJumpTimer > 0) {
+      this.activePowerUpHudBuffer.push({
+        type: 'superjump',
+        remainingRatio: this.superJumpTimer / SUPER_JUMP_DURATION,
+        label: 'SALTO x2'
+      });
+    }
+    if (this.jetpackTimer > 0) {
+      this.activePowerUpHudBuffer.push({
+        type: 'jetpack',
+        remainingRatio: this.jetpackTimer / JETPACK_DURATION,
+        label: 'JETPACK'
+      });
+    }
+    this.hud.updatePowerUps(this.activePowerUpHudBuffer);
+  }
+
+  private initRunGameplayState(): void {
+    this.magnetTimer = 0;
+    this.superJumpTimer = 0;
+    this.jetpackTimer = 0;
+    this.jetpackSpawnCooldown = 0;
+    this.postSaveGraceTimer = 0;
+    this.feverCharge = 0;
+    this.feverTimer = 0;
+    this.footTrailCooldown = 0;
+    this.nextMilestoneMeters = 250;
+    this.lastAnnouncedBiome = 'avenue';
+
+    const profile = this.player.getProfile();
+    this.shieldActive = profile.startsWithShield;
+    this.player.setShieldActive(this.shieldActive);
+    this.player.setSuperJumpActive(false);
+    this.player.setJetpackActive(false);
+
+    this.hud.updateFever(0, false);
+    this.syncPowerUpHud();
+
+    if (this.shieldActive) {
+      this.hud.showCollectToast(`🛡️ ${profile.cheerPhrase}`, 'cheer');
+    }
   }
 
   private createComposerRenderTarget(
@@ -422,6 +608,7 @@ export class Engine {
       this.prevPlayerX = this.player.x;
       this.hud.updateScore(0, 0);
       this.hud.setState('PLAYING');
+      this.initRunGameplayState();
       this.lastTime = performance.now();
     }
   }
@@ -447,7 +634,7 @@ export class Engine {
     this.player.reset();
     this.coins.reset();
     this.particles.reset();
-    this.coins.syncSpawns(this.track.getSafeCoinSpawns());
+    this.coins.syncSpawns(this.track.getSafeCoinSpawns(), 0);
 
     this.speed = INITIAL_SPEED;
     this.distance = 0;
@@ -464,6 +651,7 @@ export class Engine {
     this.state = 'PLAYING';
     this.lastTime = performance.now();
     this.hud.setState('PLAYING');
+    this.initRunGameplayState();
   }
 
   private triggerGameOver(): void {
@@ -499,8 +687,8 @@ export class Engine {
     }
 
     if (this.state === 'READY') {
-      // Crisp living Golden Hour metropolis preview behind title screen
-      this.city.update(dt, 4.2);
+      // Crisp living metropolis preview behind title screen
+      this.city.update(dt, 4.2, 0);
       this.player.update(dt, 0, false);
       this.particles.update(dt, 0, false, 0, 0);
       this.updateSunShadowFrustum();
@@ -528,56 +716,156 @@ export class Engine {
       return;
     }
 
-    // PLAYING state
+    // PLAYING state — tick active timers (Power-Ups, Fever x2, safe descent grace)
+    const profile = this.player.getProfile();
+
+    if (this.postSaveGraceTimer > 0) {
+      this.postSaveGraceTimer = Math.max(0, this.postSaveGraceTimer - dt);
+    }
+
+    if (this.magnetTimer > 0) {
+      this.magnetTimer = Math.max(0, this.magnetTimer - dt);
+    }
+
+    if (this.superJumpTimer > 0) {
+      this.superJumpTimer = Math.max(0, this.superJumpTimer - dt);
+      if (this.superJumpTimer === 0) {
+        this.player.setSuperJumpActive(false);
+      }
+    }
+
+    if (this.jetpackTimer > 0) {
+      this.jetpackTimer = Math.max(0, this.jetpackTimer - dt);
+      this.jetpackSpawnCooldown -= dt;
+      if (this.jetpackSpawnCooldown <= 0 && this.jetpackTimer > 0.65) {
+        this.jetpackSpawnCooldown = 0.68;
+        const nextLane = ([-1, 0, 1] as readonly LaneIndex[])[Math.floor(Math.random() * 3)];
+        this.coins.spawnJetpackWave(nextLane, -46, 6, 2.6);
+      }
+      if (this.jetpackTimer === 0) {
+        this.player.setJetpackActive(false);
+        this.postSaveGraceTimer = Math.max(this.postSaveGraceTimer, 0.85);
+      }
+    }
+
+    if (this.feverTimer > 0) {
+      this.feverTimer = Math.max(0, this.feverTimer - dt);
+      this.feverCharge = this.feverTimer / FEVER_DURATION;
+    }
+    this.hud.updateFever(this.feverCharge, this.feverTimer > 0);
+    this.syncPowerUpHud();
+
+    // Base speed ramp + smooth extra boost during Fever x2 & Jetpack flight
     this.speed = Math.min(MAX_SPEED, this.speed + SPEED_RAMP_PER_SEC * dt);
-    this.distance += this.speed * dt;
+    const feverBonusSpeed = this.feverTimer > 0 ? 3.5 : 0;
+    const jetpackBonusSpeed = this.jetpackTimer > 0 ? 7.0 : 0;
+    const effectiveSpeed = this.speed + feverBonusSpeed + jetpackBonusSpeed;
 
-    this.track.update(dt, this.speed);
-    this.city.update(dt, this.speed);
+    this.distance += effectiveSpeed * dt;
 
-    // Sync newly generated coin spawn patterns from track
-    this.coins.syncSpawns(this.track.getSafeCoinSpawns());
+    // Personalized character cheer every 250 m milestone
+    if (this.distance >= this.nextMilestoneMeters) {
+      this.nextMilestoneMeters += 250;
+      this.hud.showCollectToast(profile.cheerPhrase, 'cheer');
+    }
+
+    this.track.update(dt, effectiveSpeed);
+    this.city.update(dt, effectiveSpeed, this.distance);
+
+    // Announce cyclical biome transitions (Avenida Abierta -> Túnel Urbano -> Puente Panorámico)
+    const activeBiome = this.city.getCurrentBiome();
+    if (activeBiome !== this.lastAnnouncedBiome) {
+      this.lastAnnouncedBiome = activeBiome;
+      this.hud.showCollectToast(BIOME_TOAST_LABELS[activeBiome], 'zone');
+    }
+
+    // Sync newly generated coin & Power-Up patterns from track
+    this.coins.syncSpawns(this.track.getSafeCoinSpawns(), this.distance);
 
     // Capture pre-step airborne state to trigger landing particles & micro-shake
     const wasGrounded = this.player.isGrounded;
     const preVy = this.player.vy;
     const prevY = this.player.previousY;
-    this.player.update(dt, this.speed, true);
+    this.player.update(dt, effectiveSpeed, true);
 
-    const bounds = this.player.getBounds();
-    const collision = this.track.resolveCollision(bounds, prevY);
-    this.player.setGroundY(collision.groundY);
+    if (this.jetpackTimer > 0) {
+      // Flying safely above all trains at y = 6.2
+      this.player.setGroundY(0);
+    } else {
+      const bounds = this.player.getBounds();
+      const collision = this.track.resolveCollision(bounds, prevY);
+      this.player.setGroundY(collision.groundY);
 
-    if (collision.crashed) {
-      this.triggerGameOver();
-      return;
-    }
+      if (collision.crashed) {
+        if (this.postSaveGraceTimer > 0) {
+          this.track.clearObstaclesNearPlayer(this.player.group.position.z);
+        } else if (this.shieldActive) {
+          // Shield absorbs 1 impact: clear struck obstacle, camera shake, spark burst & cheer!
+          this.shieldActive = false;
+          this.player.setShieldActive(false);
+          this.postSaveGraceTimer = 0.45;
+          this.track.clearObstaclesNearPlayer(this.player.group.position.z);
+          this.cameraShake = 0.46;
+          this.audio.playCrash();
+          this.haptics.medium();
+          this.impactPos.set(this.player.x, this.player.y, this.player.group.position.z);
+          this.particles.emitShieldBreakBurst(this.impactPos);
+          this.hud.showCollectToast('🛡️ ¡ESCUDO SALVADO!', 'powerup');
+          this.hud.showCollectToast(profile.cheerPhrase, 'cheer');
+          this.syncPowerUpHud();
+        } else {
+          this.triggerGameOver();
+          return;
+        }
+      }
 
-    // Keep player snapped upward when climbing ramp smoothly
-    if (this.player.y < collision.groundY) {
-      this.player.group.position.y = collision.groundY;
-      this.player.vy = 0;
-      this.player.isGrounded = true;
-    }
+      // Keep player snapped upward when climbing ramp smoothly
+      if (this.player.y < collision.groundY) {
+        this.player.group.position.y = collision.groundY;
+        this.player.vy = 0;
+        this.player.isGrounded = true;
+      }
 
-    // Landing impact feedback (dust, metallic sparks & camera micro-shake)
-    if (!wasGrounded && this.player.isGrounded) {
-      const heavyLanding = preVy < -17.5 || this.player.isSliding;
-      const onTrainRoof = collision.groundY > 0.5;
-      this.impactPos.set(this.player.x, this.player.y, this.player.group.position.z);
-      this.particles.emitLandingBurst(this.impactPos, heavyLanding, onTrainRoof);
-      if (heavyLanding) {
-        this.cameraShake = Math.max(this.cameraShake, 0.22);
-        this.haptics.light();
+      // Landing impact feedback (subtle dust, fine sparks & camera micro-shake)
+      if (!wasGrounded && this.player.isGrounded) {
+        const heavyLanding = preVy < -17.5 || this.player.isSliding;
+        const onTrainRoof = collision.groundY > 0.5;
+        this.impactPos.set(this.player.x, this.player.y, this.player.group.position.z);
+        this.particles.emitLandingBurst(this.impactPos, heavyLanding, onTrainRoof);
+        if (heavyLanding) {
+          this.cameraShake = Math.max(this.cameraShake, 0.2);
+          this.haptics.light();
+        }
       }
     }
 
-    // Coins rotation, magnet pull & collection
+    // Discreet blaugrana foot trail ONLY while Fever, Jetpack, or Super Jump is active
+    const trailMode =
+      this.jetpackTimer > 0
+        ? 'jetpack'
+        : this.feverTimer > 0
+          ? 'fever'
+          : this.superJumpTimer > 0
+            ? 'superjump'
+            : null;
+    if (trailMode) {
+      this.footTrailCooldown -= dt;
+      if (this.footTrailCooldown <= 0) {
+        this.footTrailCooldown = trailMode === 'jetpack' ? 0.032 : 0.048;
+        this.player.getFeetPosition(this.feetPos);
+        this.particles.emitFootTrail(this.feetPos, trailMode);
+      }
+    }
+
+    // Coins, special collectibles & Power-Ups rotation, magnet pull & collection
     this.player.getCollectCenter(this.playerCenter);
-    this.coins.update(dt, this.speed, this.playerCenter);
+    this.coins.update(dt, effectiveSpeed, this.playerCenter, {
+      magnetActive: this.magnetTimer > 0,
+      magnetRadiusMultiplier: profile.magnetMultiplier
+    });
 
     // GPU particles & peripheral kinetic speed lines
-    this.particles.update(dt, this.speed, true, this.player.x * 0.55, this.player.y * 0.5);
+    this.particles.update(dt, effectiveSpeed, true, this.player.x * 0.55, this.player.y * 0.5);
 
     // Keep 2048x2048 sun shadow frustum centered around player & upcoming obstacles
     this.updateSunShadowFrustum();
@@ -591,7 +879,7 @@ export class Engine {
     const camLerp = 1 - Math.exp(-8.5 * dt);
     this.camera.position.x += (targetCamX - this.camera.position.x) * camLerp;
     this.camera.position.y += (targetCamY - this.camera.position.y) * camLerp;
-    this.camera.position.z = 6.95;
+    this.camera.position.z = this.jetpackTimer > 0 ? 7.6 : 6.95;
 
     let shakeX = 0;
     let shakeY = 0;
@@ -601,7 +889,11 @@ export class Engine {
       shakeY = (Math.random() - 0.5) * this.cameraShake;
     }
 
-    const speedRatio = (this.speed - INITIAL_SPEED) / (MAX_SPEED - INITIAL_SPEED);
+    const speedRatio = THREE.MathUtils.clamp(
+      (effectiveSpeed - INITIAL_SPEED) / (MAX_SPEED - INITIAL_SPEED),
+      0,
+      1.2
+    );
     const targetFov = BASE_FOV + speedRatio * (MAX_FOV - BASE_FOV);
     if (Math.abs(targetFov - this.camera.fov) > 0.04) {
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 4.5);
@@ -613,7 +905,7 @@ export class Engine {
 
     this.camera.position.x += shakeX;
     this.camera.position.y += shakeY;
-    this.camera.lookAt(this.player.x * 0.44, this.player.y * 0.52 + 1.62, -18);
+    this.camera.lookAt(this.player.x * 0.44, this.player.y * 0.56 + 1.62, -18);
     this.camera.rotation.z += this.cameraRoll;
 
     // Update HUD distance display
