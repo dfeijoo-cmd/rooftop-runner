@@ -107,9 +107,10 @@ export class TrackManager {
     0.16,
     TRAIN_LENGTH - 0.14
   );
-  private readonly sideStripeBlueGeo = new THREE.BoxGeometry(0.035, 0.2, TRAIN_LENGTH - 0.34);
-  private readonly sideStripeGranaGeo = new THREE.BoxGeometry(0.035, 0.2, TRAIN_LENGTH - 0.34);
-  private readonly sideStripeGoldGeo = new THREE.BoxGeometry(0.04, 0.05, TRAIN_LENGTH - 0.3);
+  private readonly sideStripeGoldGeo = new THREE.BoxGeometry(0.036, 0.046, TRAIN_LENGTH - 0.3);
+  private readonly sideDoorFrameVGeo = new THREE.BoxGeometry(0.038, 2.38, 0.085);
+  private readonly sideWindowTrimGeo = new THREE.BoxGeometry(0.042, 0.062, TRAIN_LENGTH - 0.28);
+  private readonly sideSkirtTrimGeo = new THREE.BoxGeometry(0.045, 0.08, TRAIN_LENGTH - 0.3);
   private readonly noseStripeBlueGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.08, 0.2, 0.04);
   private readonly noseStripeGranaGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.08, 0.2, 0.04);
   private readonly noseStripeGoldGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.04, 0.045, 0.045);
@@ -129,13 +130,15 @@ export class TrackManager {
   private readonly acUnitGeo = new THREE.BoxGeometry(1.26, 0.22, 2.25);
   private readonly acRailGeo = new THREE.BoxGeometry(1.32, 0.06, 0.14);
   private readonly roofProfileGeo = new THREE.BoxGeometry(0.09, 0.08, TRAIN_LENGTH - 0.4);
+  private readonly roofCrossRibGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.18, 0.032, 0.09);
+  private readonly roofWalkwayEdgeGeo = new THREE.BoxGeometry(0.044, 0.022, TRAIN_LENGTH - 0.6);
   private readonly pantoBarGeo = new THREE.CylinderGeometry(0.028, 0.028, 1.25, 8);
   private readonly pantoShoeGeo = new THREE.BoxGeometry(1.35, 0.05, 0.16);
   private readonly headlightGeo = new THREE.CylinderGeometry(0.145, 0.145, 0.09, 14);
   private readonly rampGeo = new THREE.BufferGeometry();
 
   constructor(textures?: TextureFactory) {
-    this.textures = textures ?? new TextureFactory(4);
+    this.textures = textures ?? new TextureFactory(16);
     this.headlightGeo.rotateX(Math.PI / 2);
     this.headlightBezelGeo.rotateX(Math.PI / 2);
 
@@ -167,7 +170,7 @@ export class TrackManager {
     this.rampGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     this.rampGeo.computeVertexNormals();
 
-    // Real CC0 photographic PBR textures (Poly Haven metal & concrete) + illuminated cabin side panels
+    // Real CC0 photographic PBR textures (Poly Haven metal & concrete) + HD train PBR sets
     const realMetalBody = this.textures.getRealMetalPbr(2, 1);
     const realMetalRoof = this.textures.getRealMetalPbr(1, 4);
     const trainSidePbr = this.textures.getTrainSidePbr();
@@ -182,21 +185,21 @@ export class TrackManager {
       normalScale: new THREE.Vector2(1.0, 1.0),
       roughnessMap: realMetalBody.roughnessMap,
       metalness: 0.74,
-      roughness: 0.36,
-      envMapIntensity: 0.95
+      roughness: 0.42,
+      envMapIntensity: 0.9
     });
-    // Train side material with clearly lit warm amber / cool blue passenger windows & defined frames
+    // HD 1024x512 train side: panels, rivets, rubber-gasket double doors, deep panoramic windows & weathered Blaugrana stripe
     this.trainSideMat = new THREE.MeshStandardMaterial({
       map: trainSidePbr.map,
       normalMap: trainSidePbr.normalMap,
-      normalScale: new THREE.Vector2(1.0, 1.0),
+      normalScale: new THREE.Vector2(1.15, 1.15),
       roughnessMap: trainSidePbr.roughnessMap,
       emissiveMap: trainSidePbr.emissiveMap,
       emissive: new THREE.Color(0xffffff),
-      emissiveIntensity: 1.05,
-      metalness: 0.52,
-      roughness: 0.36,
-      envMapIntensity: 0.95
+      emissiveIntensity: 0.9,
+      metalness: 0.56,
+      roughness: 0.92,
+      envMapIntensity: 0.92
     });
     this.barcaBlueMat = new THREE.MeshStandardMaterial({
       color: 0x004d98,
@@ -204,8 +207,8 @@ export class TrackManager {
       normalScale: new THREE.Vector2(0.45, 0.45),
       roughnessMap: realMetalBody.roughnessMap,
       metalness: 0.58,
-      roughness: 0.3,
-      envMapIntensity: 0.9
+      roughness: 0.34,
+      envMapIntensity: 0.88
     });
     this.barcaGranaMat = new THREE.MeshStandardMaterial({
       color: 0xa50044,
@@ -213,14 +216,14 @@ export class TrackManager {
       normalScale: new THREE.Vector2(0.45, 0.45),
       roughnessMap: realMetalBody.roughnessMap,
       metalness: 0.58,
-      roughness: 0.3,
-      envMapIntensity: 0.9
+      roughness: 0.34,
+      envMapIntensity: 0.88
     });
     this.barcaGoldMat = new THREE.MeshStandardMaterial({
       color: 0xedbb00,
       metalness: 0.78,
-      roughness: 0.24,
-      envMapIntensity: 1.0
+      roughness: 0.26,
+      envMapIntensity: 0.95
     });
     this.trainWindshieldMat = new THREE.MeshStandardMaterial({
       color: 0x0b1522,
@@ -228,7 +231,7 @@ export class TrackManager {
       emissiveIntensity: 0.22,
       metalness: 0.92,
       roughness: 0.08,
-      envMapIntensity: 1.4
+      envMapIntensity: 1.25
     });
     for (const label of ["LOS KAKA'S", 'CAMP NOU', 'BARÇA EXPRESS'] as const) {
       const destTex = this.textures.getTrainDestinationTexture(label);
@@ -237,30 +240,30 @@ export class TrackManager {
           map: destTex.map,
           emissiveMap: destTex.emissiveMap,
           emissive: new THREE.Color(0xffffff),
-          emissiveIntensity: 1.35,
+          emissiveIntensity: 1.28,
           roughness: 0.28,
           metalness: 0.15,
           envMapIntensity: 0.35
         })
       );
     }
-    // Reflective corrugated steel roof catching HDRI sky and cloud highlights while running on top
+    // HD corrugated steel roof with maintenance hatches, louvers & calibrated roughnessMap for controlled HDRI reflection
     const corrugatedRoofPbr = this.textures.getTrainRoofPbr();
     this.trainRoofMat = new THREE.MeshStandardMaterial({
-      color: 0xaab6c4,
+      color: 0xaeb9c6,
       map: corrugatedRoofPbr.map,
       normalMap: corrugatedRoofPbr.normalMap,
-      normalScale: new THREE.Vector2(1.15, 1.15),
+      normalScale: new THREE.Vector2(1.2, 1.2),
       roughnessMap: corrugatedRoofPbr.roughnessMap,
-      metalness: 0.78,
-      roughness: 0.25,
-      envMapIntensity: 1.25
+      metalness: 0.76,
+      roughness: 0.95,
+      envMapIntensity: 0.92
     });
     this.trainRoofTrimMat = new THREE.MeshStandardMaterial({
-      color: 0xc8d2de,
+      color: 0xc2cdd9,
       metalness: 0.84,
-      roughness: 0.26,
-      envMapIntensity: 1.05
+      roughness: 0.28,
+      envMapIntensity: 0.95
     });
     this.trainAcMat = new THREE.MeshStandardMaterial({
       map: hvacGrillePbr.map,
@@ -599,40 +602,66 @@ export class TrackManager {
     body.receiveShadow = true;
     hullGroup.add(body);
 
-    // Crisp metallic Blaugrana side livery trim beneath illuminated passenger windows
+    // Sleek metallic side edge moldings, window fascia rails & door-bay vertical frame dividers
+    // (lets the weathered, riveted Blaugrana texture show cleanly between the gold trim rails)
     const halfW = TRAIN_WIDTH / 2;
     for (const side of [-1, 1] as const) {
+      const sideX = side * (halfW + 0.009);
+
+      // Gold metallic trim rails framing the weathered Blaugrana stripe on the HD texture
       const topGold = new THREE.Mesh(this.sideStripeGoldGeo, this.barcaGoldMat);
-      topGold.position.set(side * (halfW + 0.008), 1.24, 0);
+      topGold.position.set(sideX, 1.26, 0);
       hullGroup.add(topGold);
 
-      const blueStripe = new THREE.Mesh(this.sideStripeBlueGeo, this.barcaBlueMat);
-      blueStripe.position.set(side * (halfW + 0.008), 1.11, 0);
-      hullGroup.add(blueStripe);
-
-      const granaStripe = new THREE.Mesh(this.sideStripeGranaGeo, this.barcaGranaMat);
-      granaStripe.position.set(side * (halfW + 0.008), 0.91, 0);
-      hullGroup.add(granaStripe);
-
       const botGold = new THREE.Mesh(this.sideStripeGoldGeo, this.barcaGoldMat);
-      botGold.position.set(side * (halfW + 0.008), 0.78, 0);
+      botGold.position.set(sideX, 0.80, 0);
       hullGroup.add(botGold);
+
+      // Upper roofline drip rail & window sill trim framing the panoramic window band
+      const upperTrim = new THREE.Mesh(this.sideWindowTrimGeo, this.trainRoofTrimMat);
+      upperTrim.position.set(sideX, 2.86, 0);
+      hullGroup.add(upperTrim);
+
+      const lowerSkirtTrim = new THREE.Mesh(this.sideSkirtTrimGeo, this.metalFrameMat);
+      lowerSkirtTrim.position.set(sideX, 0.16, 0);
+      hullGroup.add(lowerSkirtTrim);
+
+      // Subtle dark anodized vertical door-frame / bay mullions catching specular light when dodging past
+      for (const fz of [-5.12, -3.45, -1.72, -0.05, 1.68, 3.35, 5.08]) {
+        const doorFrame = new THREE.Mesh(this.sideDoorFrameVGeo, this.metalFrameMat);
+        doorFrame.position.set(side * (halfW + 0.006), 1.56, fz);
+        hullGroup.add(doorFrame);
+      }
     }
 
-    // High-contrast walkable brushed-steel roof flush at y = TRAIN_ROOF_Y (3.2)
+    // High-contrast walkable corrugated-steel roof flush at y = TRAIN_ROOF_Y (3.2)
     const roof = new THREE.Mesh(this.trainRoofGeo, this.trainRoofMat);
     roof.position.y = TRAIN_ROOF_Y - 0.08;
     roof.castShadow = true;
     roof.receiveShadow = true;
     hullGroup.add(roof);
 
-    // Well-defined bright metallic roof edge border rails along left & right sides
+    // Well-defined metallic roof edge border rails along left & right sides
     for (const rx of [-0.96, 0.96]) {
       const profileRail = new THREE.Mesh(this.roofProfileGeo, this.trainRoofTrimMat);
       profileRail.position.set(rx, TRAIN_ROOF_Y + 0.04, 0);
       profileRail.castShadow = true;
       profileRail.receiveShadow = true;
       hullGroup.add(profileRail);
+    }
+
+    // Subtle flush metallic walkway edge strips & transverse roof seam ribs for solid tactile contrast
+    for (const wx of [-0.36, 0.36]) {
+      const walkwayEdge = new THREE.Mesh(this.roofWalkwayEdgeGeo, this.trainRoofTrimMat);
+      walkwayEdge.position.set(wx, TRAIN_ROOF_Y + 0.011, 0);
+      walkwayEdge.receiveShadow = true;
+      hullGroup.add(walkwayEdge);
+    }
+    for (const rz of [-5.1, -1.7, 1.7, 5.1]) {
+      const crossRib = new THREE.Mesh(this.roofCrossRibGeo, this.metalFrameMat);
+      crossRib.position.set(0, TRAIN_ROOF_Y + 0.016, rz);
+      crossRib.receiveShadow = true;
+      hullGroup.add(crossRib);
     }
 
     // Aerodynamic beveled nose with recessed framed panoramic windshield, LED bezel & beveled bumper (+z)

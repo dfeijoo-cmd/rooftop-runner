@@ -1,8 +1,22 @@
 export const STORAGE_MUTED_KEY = 'rooftop_runner_muted';
+export type MusicIntensity = 'menu' | 'normal' | 'fever';
 
 const COIN_STREAK_WINDOW_MS = 1150;
 const COIN_MAX_STREAK = 10;
 const SEMITONE_STEPS = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 19];
+
+const MUSIC_SCHEDULER_INTERVAL_MS = 50;
+const MUSIC_LOOKAHEAD_SEC = 0.14;
+const MUSIC_TOTAL_STEPS = 64; // 4 bars x 16 sixteenth-note steps
+
+// Epic 4-bar minor progression (Dm -> Bb -> F -> C)
+const BASS_ROOTS_HZ = [73.42, 58.27, 87.31, 65.41] as const;
+const ARP_CHORDS_HZ: ReadonlyArray<readonly number[]> = [
+  [293.66, 349.23, 440.0, 523.25, 587.33, 440.0, 349.23, 440.0], // Dm
+  [233.08, 293.66, 349.23, 440.0, 466.16, 349.23, 293.66, 349.23], // Bb
+  [349.23, 440.0, 523.25, 659.25, 698.46, 523.25, 440.0, 523.25], // F
+  [261.63, 329.63, 392.0, 493.88, 523.25, 392.0, 329.63, 392.0] // C
+];
 
 type AudioContextConstructor = typeof AudioContext;
 
@@ -18,6 +32,15 @@ export class AudioManager {
   private coinStreak = 0;
   private lastCoinAt = 0;
   private destroyed = false;
+
+  // Procedural synthwave background music engine state
+  private musicMasterGain: GainNode | null = null;
+  private musicMasterFilter: BiquadFilterNode | null = null;
+  private musicSchedulerId: number | null = null;
+  private musicPlaying = false;
+  private musicIntensity: MusicIntensity = 'normal';
+  private musicStep = 0;
+  private nextNoteTime = 0;
 
   constructor() {
     this.muted = AudioManager.loadMuted();
@@ -68,6 +91,376 @@ export class AudioManager {
     }
   }
 
+  private ensureMusicBus(ctx: AudioContext): { gain: GainNode; filter: BiquadFilterNode } | null {
+    if (this.musicMasterGain && this.musicMasterFilter) {
+      return { gain: this.musicMasterGain, filter: this.musicMasterFilter };
+    }
+    try {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.Q.setValueAtTime(0.85, ctx.currentTime);
+      filter.frequency.setValueAtTime(this.getTargetMusicCutoff(), ctx.currentTime);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+
+      this.musicMasterFilter = filter;
+      this.musicMasterGain = gain;
+      return { gain, filter };
+    } catch {
+      return null;
+    }
+  }
+
+  private getTargetMusicBpm(): number {
+    if (this.musicIntensity === 'fever') return 138;
+    if (this.musicIntensity === 'menu') return 122;
+    return 128;
+  }
+
+  private getTargetMusicGain(): number {
+    if (this.muted || !this.musicPlaying) return 0.0001;
+    if (this.musicIntensity === 'fever') return 0.26;
+    if (this.musicIntensity === 'menu') return 0.14;
+    return 0.24;
+  }
+
+  private getTargetMusicCutoff(): number {
+    if (this.musicIntensity === 'fever') return 7200;
+    if (this.musicIntensity === 'menu') return 1150;
+    return 3400;
+  }
+
+  private applyMusicMixParameters(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicMasterGain || !this.musicMasterFilter) return;
+    try {
+      const now = ctx.currentTime;
+      this.musicMasterGain.gain.cancelScheduledValues(now);
+      this.musicMasterGain.gain.setTargetAtTime(this.getTargetMusicGain(), now, 0.06);
+
+      this.musicMasterFilter.frequency.cancelScheduledValues(now);
+      this.musicMasterFilter.frequency.setTargetAtTime(this.getTargetMusicCutoff(), now, 0.12);
+    } catch {
+      // Ignore AudioParam errors
+    }
+  }
+
+  private clearMusicScheduler(): void {
+    if (this.musicSchedulerId !== null) {
+      window.clearInterval(this.musicSchedulerId);
+      this.musicSchedulerId = null;
+    }
+  }
+
+  private startMusicScheduler(ctx: AudioContext): void {
+    if (this.musicSchedulerId !== null || this.muted || document.hidden || this.destroyed) return;
+    this.nextNoteTime = ctx.currentTime + 0.05;
+    this.musicSchedulerId = window.setInterval(
+      () => this.tickMusicScheduler(),
+      MUSIC_SCHEDULER_INTERVAL_MS
+    );
+  }
+
+  private tickMusicScheduler(): void {
+    if (!this.musicPlaying || this.muted || document.hidden || this.destroyed) {
+      this.clearMusicScheduler();
+      return;
+    }
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const bus = this.ensureMusicBus(ctx);
+    if (!bus) return;
+
+    const now = ctx.currentTime;
+    // Guard against catch-up bursts after tab resume or slow frame
+    if (this.nextNoteTime < now - 0.12) {
+      this.nextNoteTime = now + 0.04;
+    }
+
+    const stepDur = 60 / this.getTargetMusicBpm() / 4;
+    while (this.nextNoteTime < now + MUSIC_LOOKAHEAD_SEC) {
+      this.scheduleMusicStep(ctx, bus.filter, this.musicStep, this.nextNoteTime, stepDur);
+      this.nextNoteTime += stepDur;
+      this.musicStep = (this.musicStep + 1) % MUSIC_TOTAL_STEPS;
+    }
+  }
+
+  private scheduleMusicStep(
+    ctx: AudioContext,
+    dest: AudioNode,
+    step: number,
+    time: number,
+    stepDur: number
+  ): void {
+    const stepInBar = step % 16;
+    const barIdx = (step >> 4) % 4;
+    const isFever = this.musicIntensity === 'fever';
+    const isMenu = this.musicIntensity === 'menu';
+
+    try {
+      // 1) Punchy 4-on-the-floor Kick (beats 1, 2, 3, 4 -> steps 0, 4, 8, 12)
+      if (stepInBar % 4 === 0) {
+        this.triggerMusicKick(ctx, dest, time, isMenu ? 0.34 : isFever ? 0.54 : 0.48);
+      }
+
+      // 2) Rhythmic Snare (beats 2 & 4 -> steps 4, 12) + Hi-Hat pattern
+      if (!isMenu && (stepInBar === 4 || stepInBar === 12)) {
+        this.triggerMusicSnare(ctx, dest, time, isFever ? 0.27 : 0.22);
+      }
+      if (stepInBar % 2 === 0) {
+        const isOffbeat = stepInBar % 4 === 2;
+        this.triggerMusicHiHat(
+          ctx,
+          dest,
+          time,
+          isOffbeat ? (isFever ? 0.14 : 0.11) : 0.055,
+          isOffbeat ? 0.068 : 0.032
+        );
+      } else if (isFever) {
+        // Driving 16th-note shimmer hi-hats during Fever / Jetpack
+        this.triggerMusicHiHat(ctx, dest, time, 0.05, 0.025);
+      }
+
+      // 3) Pulsing Synthwave Sawtooth Bass (8th notes in normal, rolling 16ths in fever)
+      const bassRoot = BASS_ROOTS_HZ[barIdx];
+      const playBass = isFever || stepInBar % 2 === 0 || stepInBar === 15;
+      if (playBass) {
+        const octaveUp = isFever
+          ? stepInBar % 2 === 1
+          : stepInBar % 4 === 2 || stepInBar === 15;
+        const bassFreq = octaveUp ? bassRoot * 2 : bassRoot;
+        // Sidechain duck on kick beats for crisp synthwave pump
+        const onKick = stepInBar % 4 === 0;
+        const bassGain = onKick ? 0.14 : isFever ? 0.24 : 0.21;
+        const bassDur = isFever ? stepDur * 0.82 : stepDur * 1.55;
+        this.triggerMusicBass(ctx, dest, time, bassFreq, bassDur, bassGain, isFever);
+      }
+
+      // 4) Energetic Melodic Arpeggio / Lead (enters on even bars [2 & 4], opens brighter & continuous in fever)
+      const isEvenBar = barIdx === 1 || barIdx === 3;
+      if (isFever || (!isMenu && isEvenBar && stepInBar % 2 === 0)) {
+        const chord = ARP_CHORDS_HZ[barIdx];
+        const noteIdx = isFever ? stepInBar % chord.length : (stepInBar >> 1) % chord.length;
+        let arpFreq = chord[noteIdx];
+        if (isFever && stepInBar >= 8 && stepInBar % 4 === 0) {
+          arpFreq *= 2; // sparkling upper-octave lift in Fever / Jetpack
+        }
+        const arpDur = isFever ? stepDur * 1.1 : stepDur * 1.65;
+        const arpVol = isFever ? 0.13 : 0.095;
+        this.triggerMusicArp(ctx, dest, time, arpFreq, arpDur, arpVol, isFever);
+      }
+    } catch {
+      // Never throw inside scheduler callback
+    }
+  }
+
+  private triggerMusicKick(ctx: AudioContext, dest: AudioNode, time: number, level: number): void {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(148, time);
+    osc.frequency.exponentialRampToValueAtTime(43, time + 0.095);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(level, time + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.19);
+
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(time);
+    osc.stop(time + 0.2);
+  }
+
+  private triggerMusicSnare(ctx: AudioContext, dest: AudioNode, time: number, level: number): void {
+    const noiseBuffer = this.getNoiseBuffer(ctx);
+    if (noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuffer;
+
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(1250, time);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0001, time);
+      nGain.gain.linearRampToValueAtTime(level, time + 0.004);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.13);
+
+      noise.connect(hp);
+      hp.connect(nGain);
+      nGain.connect(dest);
+      noise.start(time);
+      noise.stop(time + 0.14);
+    }
+
+    // Tight snare body snap
+    const bodyOsc = ctx.createOscillator();
+    const bodyGain = ctx.createGain();
+    bodyOsc.type = 'triangle';
+    bodyOsc.frequency.setValueAtTime(205, time);
+    bodyOsc.frequency.exponentialRampToValueAtTime(112, time + 0.075);
+
+    bodyGain.gain.setValueAtTime(0.0001, time);
+    bodyGain.gain.linearRampToValueAtTime(level * 0.62, time + 0.003);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.085);
+
+    bodyOsc.connect(bodyGain);
+    bodyGain.connect(dest);
+    bodyOsc.start(time);
+    bodyOsc.stop(time + 0.095);
+  }
+
+  private triggerMusicHiHat(
+    ctx: AudioContext,
+    dest: AudioNode,
+    time: number,
+    level: number,
+    dur: number
+  ): void {
+    const noiseBuffer = this.getNoiseBuffer(ctx);
+    if (!noiseBuffer) return;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuffer;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(7400, time);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(level, time + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    noise.connect(hp);
+    hp.connect(gain);
+    gain.connect(dest);
+    noise.start(time);
+    noise.stop(time + dur + 0.01);
+  }
+
+  private triggerMusicBass(
+    ctx: AudioContext,
+    dest: AudioNode,
+    time: number,
+    freq: number,
+    dur: number,
+    level: number,
+    isFever: boolean
+  ): void {
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freq, time);
+
+    filter.type = 'lowpass';
+    filter.Q.setValueAtTime(isFever ? 3.2 : 2.4, time);
+    filter.frequency.setValueAtTime(isFever ? 1320 : 880, time);
+    filter.frequency.exponentialRampToValueAtTime(isFever ? 360 : 250, time + dur);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(level, time + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(dest);
+    osc.start(time);
+    osc.stop(time + dur + 0.015);
+  }
+
+  private triggerMusicArp(
+    ctx: AudioContext,
+    dest: AudioNode,
+    time: number,
+    freq: number,
+    dur: number,
+    level: number,
+    isFever: boolean
+  ): void {
+    const oscA = ctx.createOscillator();
+    const oscB = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    oscA.type = isFever ? 'sawtooth' : 'triangle';
+    oscA.frequency.setValueAtTime(freq, time);
+
+    oscB.type = 'triangle';
+    oscB.frequency.setValueAtTime(freq * 1.003, time);
+
+    filter.type = 'lowpass';
+    filter.Q.setValueAtTime(1.4, time);
+    filter.frequency.setValueAtTime(isFever ? 4600 : 2200, time);
+    filter.frequency.exponentialRampToValueAtTime(isFever ? 1400 : 820, time + dur);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(level, time + 0.009);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    oscA.connect(filter);
+    oscB.connect(filter);
+    filter.connect(gain);
+    gain.connect(dest);
+
+    oscA.start(time);
+    oscB.start(time);
+    oscA.stop(time + dur + 0.015);
+    oscB.stop(time + dur + 0.015);
+  }
+
+  public startMusic(): void {
+    if (this.destroyed) return;
+    this.musicPlaying = true;
+    if (this.muted || document.hidden) {
+      this.clearMusicScheduler();
+      return;
+    }
+
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state === 'closed') return;
+    try {
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      this.unlocked = true;
+      this.ensureMusicBus(ctx);
+      this.applyMusicMixParameters();
+      this.startMusicScheduler(ctx);
+    } catch {
+      // Ignore Web Audio errors
+    }
+  }
+
+  public stopMusic(): void {
+    this.musicPlaying = false;
+    this.clearMusicScheduler();
+    this.musicStep = 0;
+
+    const ctx = this.ctx;
+    if (ctx && this.musicMasterGain) {
+      try {
+        const now = ctx.currentTime;
+        this.musicMasterGain.gain.cancelScheduledValues(now);
+        this.musicMasterGain.gain.setTargetAtTime(0.0001, now, 0.035);
+      } catch {
+        // Ignore AudioParam errors
+      }
+    }
+  }
+
+  public setMusicIntensity(level: MusicIntensity): void {
+    if (this.musicIntensity === level) return;
+    this.musicIntensity = level;
+    this.applyMusicMixParameters();
+  }
+
   private getNoiseBuffer(ctx: AudioContext): AudioBuffer | null {
     if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
       return this.noiseBuffer;
@@ -92,14 +485,35 @@ export class AudioManager {
 
   private handleVisibilityChange = (): void => {
     const ctx = this.ctx;
+    if (document.hidden) {
+      this.clearMusicScheduler();
+      if (ctx && this.musicMasterGain) {
+        try {
+          const now = ctx.currentTime;
+          this.musicMasterGain.gain.cancelScheduledValues(now);
+          this.musicMasterGain.gain.setValueAtTime(0.0001, now);
+        } catch {
+          // Ignore AudioParam errors
+        }
+      }
+      if (ctx && ctx.state === 'running') {
+        try {
+          void ctx.suspend().catch(() => {});
+        } catch {
+          // Ignore AudioContext state errors
+        }
+      }
+      return;
+    }
+
     if (!ctx) return;
     try {
-      if (document.hidden) {
-        if (ctx.state === 'running') {
-          void ctx.suspend().catch(() => {});
-        }
-      } else if (!this.muted && this.unlocked && ctx.state === 'suspended') {
+      if (!this.muted && this.unlocked && ctx.state === 'suspended') {
         void ctx.resume().catch(() => {});
+      }
+      if (!this.muted && this.musicPlaying) {
+        this.applyMusicMixParameters();
+        this.startMusicScheduler(ctx);
       }
     } catch {
       // Ignore AudioContext state errors
@@ -115,6 +529,11 @@ export class AudioManager {
         void ctx.resume().catch(() => {});
       }
       this.unlocked = true;
+      if (!this.muted && this.musicPlaying && !document.hidden) {
+        this.ensureMusicBus(ctx);
+        this.applyMusicMixParameters();
+        this.startMusicScheduler(ctx);
+      }
     } catch {
       // Never throw if AudioContext is blocked
     }
@@ -128,13 +547,31 @@ export class AudioManager {
     this.muted = muted;
     AudioManager.saveMuted(muted);
 
+    if (muted) {
+      this.clearMusicScheduler();
+    }
+
     const ctx = this.ctx;
     if (!ctx) return;
     try {
-      if (muted && ctx.state === 'running') {
-        void ctx.suspend().catch(() => {});
-      } else if (!muted && !document.hidden && this.unlocked && ctx.state === 'suspended') {
-        void ctx.resume().catch(() => {});
+      if (muted) {
+        if (this.musicMasterGain) {
+          const now = ctx.currentTime;
+          this.musicMasterGain.gain.cancelScheduledValues(now);
+          this.musicMasterGain.gain.setValueAtTime(0.0001, now);
+        }
+        if (ctx.state === 'running') {
+          void ctx.suspend().catch(() => {});
+        }
+      } else if (!document.hidden && this.unlocked) {
+        if (ctx.state === 'suspended') {
+          void ctx.resume().catch(() => {});
+        }
+        if (this.musicPlaying) {
+          this.ensureMusicBus(ctx);
+          this.applyMusicMixParameters();
+          this.startMusicScheduler(ctx);
+        }
       }
     } catch {
       // Ignore AudioContext state errors
@@ -620,10 +1057,20 @@ export class AudioManager {
 
   public destroy(): void {
     this.destroyed = true;
+    this.stopMusic();
     window.removeEventListener('pointerdown', this.handleFirstGesture, { capture: true });
     window.removeEventListener('touchstart', this.handleFirstGesture, { capture: true });
     window.removeEventListener('keydown', this.handleFirstGesture, { capture: true });
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+
+    try {
+      this.musicMasterFilter?.disconnect();
+      this.musicMasterGain?.disconnect();
+    } catch {
+      // Ignore disconnect errors
+    }
+    this.musicMasterFilter = null;
+    this.musicMasterGain = null;
 
     if (this.ctx) {
       try {

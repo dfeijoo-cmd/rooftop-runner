@@ -47,9 +47,6 @@ export class CityScenery {
   // Shared geometries
   private readonly unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
   private readonly billboardGeo = new THREE.PlaneGeometry(8.2, 4.1);
-  private readonly roadCenterLineGeo = new THREE.PlaneGeometry(0.18, BLOCK_LENGTH);
-  private readonly roadDashLineGeo = new THREE.PlaneGeometry(0.16, 2.8);
-  private readonly crosswalkStripeGeo = new THREE.PlaneGeometry(0.82, 3.2);
   private readonly shopfrontGeo = new THREE.PlaneGeometry(5.6, 3.1);
   private readonly waterTankGeo = new THREE.CylinderGeometry(1.15, 1.15, 2.2, 14);
   private readonly waterRoofGeo = new THREE.ConeGeometry(1.28, 0.72, 14);
@@ -99,8 +96,7 @@ export class CityScenery {
   private readonly darkMetalMat: THREE.MeshStandardMaterial;
   private readonly waterWoodMat: THREE.MeshStandardMaterial;
   private readonly roadMat: THREE.MeshStandardMaterial;
-  private readonly roadYellowLineMat: THREE.MeshStandardMaterial;
-  private readonly roadWhiteLineMat: THREE.MeshStandardMaterial;
+  private readonly roadCrosswalkMat: THREE.MeshStandardMaterial;
   private readonly sidewalkMat: THREE.MeshStandardMaterial;
   private readonly trunkMat: THREE.MeshStandardMaterial;
   private readonly foliageMats: THREE.MeshStandardMaterial[];
@@ -117,62 +113,65 @@ export class CityScenery {
   private readonly sedanMats: THREE.MeshStandardMaterial[];
 
   constructor(textures?: TextureFactory) {
-    this.textures = textures ?? new TextureFactory(4);
+    this.textures = textures ?? new TextureFactory(16);
     this.wheelGeo.rotateZ(Math.PI / 2);
-    this.roadCenterLineGeo.rotateX(-Math.PI / 2);
-    this.roadDashLineGeo.rotateX(-Math.PI / 2);
-    this.crosswalkStripeGeo.rotateX(-Math.PI / 2);
     // Point stadium floodlight beam outward from light head
     this.stadiumBeamGeo.translate(0, -9.0, 0);
     this.stadiumBeamGeo.rotateX(Math.PI / 2);
 
-    // Style 1: Dark graphite/bronze curtain-wall towers reflecting the real HDRI sky
-    for (let v = 0; v < 3; v++) {
+    // Style 1: 4 distinct HD glass skyscraper materials (graphite, cool blue glass, bronze, slate steel)
+    // roughness = 1.0 lets roughnessMap deliver exact 0.10 roughness on reflective glass panes catching HDRI clouds
+    const glassTints = [0xdce4ee, 0xc2dcf5, 0xe4d2be, 0xc4d4db] as const;
+    const glassEnvIntensities = [0.98, 1.05, 0.94, 0.98] as const;
+    for (let v = 0; v < 4; v++) {
       const pbr = this.textures.getGlassTowerPbr(v);
       this.glassTowerMats.push(
         new THREE.MeshStandardMaterial({
+          color: glassTints[v],
           map: pbr.map,
           normalMap: pbr.normalMap,
-          normalScale: new THREE.Vector2(0.85, 0.85),
+          normalScale: new THREE.Vector2(0.95, 0.95),
           roughnessMap: pbr.roughnessMap,
           emissiveMap: pbr.emissiveMap,
-          emissive: new THREE.Color(0xffcf87),
-          emissiveIntensity: 1.35,
-          metalness: 0.68,
-          roughness: 0.22,
-          envMapIntensity: 1.05
+          emissive: new THREE.Color(0xffffff),
+          emissiveIntensity: 0.92,
+          metalness: 0.62,
+          roughness: 1.0,
+          envMapIntensity: glassEnvIntensities[v]
         })
       );
     }
 
-    // Style 2 & 3: Real CC0 photographic brick & architectural concrete facades (Poly Haven)
-    const realBrickPbr = this.textures.getRealBrickPbr(3, 6);
+    // Style 2: 3 distinct HD brick & dark architectural concrete facades with varied lit windows & storefronts
+    const classicConfigs = [
+      { color: 0xebd3c6, metalness: 0.16, envMapIntensity: 0.85 }, // warm weathered urban brick
+      { color: 0xd2dae4, metalness: 0.22, envMapIntensity: 0.88 }, // dark architectural concrete
+      { color: 0xc8beb4, metalness: 0.18, envMapIntensity: 0.84 }  // charcoal masonry stone
+    ] as const;
+    for (let v = 0; v < classicConfigs.length; v++) {
+      const pbr = this.textures.getClassicBuildingPbr(v);
+      const cfg = classicConfigs[v];
+      this.classicBuildingMats.push(
+        new THREE.MeshStandardMaterial({
+          color: cfg.color,
+          map: pbr.map,
+          normalMap: pbr.normalMap,
+          normalScale: new THREE.Vector2(1.05, 1.05),
+          roughnessMap: pbr.roughnessMap,
+          emissiveMap: pbr.emissiveMap,
+          emissive: new THREE.Color(0xffffff),
+          emissiveIntensity: 0.9,
+          metalness: cfg.metalness,
+          roughness: 1.0,
+          envMapIntensity: cfg.envMapIntensity
+        })
+      );
+    }
+
+    // Real CC0 photographic PBR sets for sidewalks, cornices, rooftops, tunnel & bridge metal
     const realConcreteWallPbr = this.textures.getRealConcretePbr(2, 5);
     const realSidewalkConcretePbr = this.textures.getRealConcretePbr(1, 6);
     const realMetalPbr = this.textures.getRealMetalPbr(1, 2);
-
-    this.classicBuildingMats.push(
-      new THREE.MeshStandardMaterial({
-        color: 0xb29e92,
-        map: realBrickPbr.map,
-        normalMap: realBrickPbr.normalMap,
-        normalScale: new THREE.Vector2(1.15, 1.15),
-        roughnessMap: realBrickPbr.roughnessMap,
-        metalness: 0.04,
-        roughness: 0.88,
-        envMapIntensity: 0.55
-      }),
-      new THREE.MeshStandardMaterial({
-        color: 0x7e858e,
-        map: realConcreteWallPbr.map,
-        normalMap: realConcreteWallPbr.normalMap,
-        normalScale: new THREE.Vector2(1.05, 1.05),
-        roughnessMap: realConcreteWallPbr.roughnessMap,
-        metalness: 0.06,
-        roughness: 0.86,
-        envMapIntensity: 0.58
-      })
-    );
 
     // 6 Giant LED billboards (Los Kaka's, Barça, Pizzas & Burgers, Voley & Fútbol)
     // Calibrated to emissiveIntensity 0.85 so colors stay vivid and never overexpose
@@ -208,29 +207,28 @@ export class CityScenery {
       side: THREE.DoubleSide
     });
 
-    // Real CC0 photographic asphalt PBR on the lower avenue (y = -8)
-    const roadPbr = this.textures.getRealAsphaltPbr(3, 5);
+    // Real Poly Haven asphalt_04 photographic PBR composited with worn lane markings, crisp crosswalks & semi-wet sheen
+    const roadPbr = this.textures.getAvenueAsphaltCompositePbr(false);
+    const roadCrosswalkPbr = this.textures.getAvenueAsphaltCompositePbr(true);
     this.roadMat = new THREE.MeshStandardMaterial({
-      color: 0x626870,
+      color: 0xc2cad4,
       map: roadPbr.map,
       normalMap: roadPbr.normalMap,
-      normalScale: new THREE.Vector2(1.0, 1.0),
+      normalScale: new THREE.Vector2(1.05, 1.05),
       roughnessMap: roadPbr.roughnessMap,
-      roughness: 0.76,
-      metalness: 0.12,
-      envMapIntensity: 1.05
+      roughness: 0.92,
+      metalness: 0.14,
+      envMapIntensity: 0.95
     });
-    this.roadYellowLineMat = new THREE.MeshStandardMaterial({
-      color: 0xdca018,
-      roughness: 0.72,
-      metalness: 0.05,
-      envMapIntensity: 0.5
-    });
-    this.roadWhiteLineMat = new THREE.MeshStandardMaterial({
-      color: 0xc8d0da,
-      roughness: 0.74,
-      metalness: 0.05,
-      envMapIntensity: 0.5
+    this.roadCrosswalkMat = new THREE.MeshStandardMaterial({
+      color: 0xc2cad4,
+      map: roadCrosswalkPbr.map,
+      normalMap: roadCrosswalkPbr.normalMap,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughnessMap: roadCrosswalkPbr.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.14,
+      envMapIntensity: 0.95
     });
 
     this.sidewalkMat = new THREE.MeshStandardMaterial({
@@ -366,30 +364,24 @@ export class CityScenery {
       new THREE.MeshStandardMaterial({ color: 0x1d4d6e, roughness: 0.3, metalness: 0.58, envMapIntensity: 0.8 })
     ];
 
-    // Illuminated avenue shopfront vitrines (warm cafe gold, transit cyan, blaugrana accents)
-    this.shopfrontMats = [
-      new THREE.MeshStandardMaterial({
-        color: 0xffdf9e,
-        emissive: 0xffb347,
-        emissiveIntensity: 1.25,
-        roughness: 0.22,
-        metalness: 0.1
-      }),
-      new THREE.MeshStandardMaterial({
-        color: 0xbce6ff,
-        emissive: 0x4ba8e8,
-        emissiveIntensity: 1.15,
-        roughness: 0.22,
-        metalness: 0.1
-      }),
-      new THREE.MeshStandardMaterial({
-        color: 0xffccd9,
-        emissive: 0xc81d4e,
-        emissiveIntensity: 1.05,
-        roughness: 0.24,
-        metalness: 0.1
-      })
-    ];
+    // Illuminated HD avenue shopfront vitrines (awnings/toldos, brushed aluminum frames & warm interior glow)
+    for (let s = 0; s < 3; s++) {
+      const sfPbr = this.textures.getShopfrontPbr(s);
+      this.shopfrontMats.push(
+        new THREE.MeshStandardMaterial({
+          map: sfPbr.map,
+          normalMap: sfPbr.normalMap,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          roughnessMap: sfPbr.roughnessMap,
+          emissiveMap: sfPbr.emissiveMap,
+          emissive: new THREE.Color(0xffffff),
+          emissiveIntensity: 0.92,
+          roughness: 1.0,
+          metalness: 0.28,
+          envMapIntensity: 0.85
+        })
+      );
+    }
 
     // Biome 2: Urban Metro Tunnel / Station architectural materials + Blaugrana LED strips
     this.tunnelWallMat = new THREE.MeshStandardMaterial({
@@ -739,36 +731,12 @@ export class CityScenery {
     const sidewalkGeo = new THREE.BoxGeometry(3.4, 0.36, BLOCK_LENGTH);
 
     for (let i = 0; i < BLOCK_COUNT; i++) {
-      // Lower avenue segment (y = -7.2) with real photographic asphalt PBR
+      // Lower avenue segment (y = -7.2) with real Poly Haven asphalt_04 + worn road markings, crosswalks & wet sheen
       const roadSeg = new THREE.Group();
-      const road = new THREE.Mesh(roadGeo, this.roadMat);
+      const road = new THREE.Mesh(roadGeo, i % 2 === 0 ? this.roadCrosswalkMat : this.roadMat);
       road.position.y = AVENUE_Y;
       road.receiveShadow = true;
       roadSeg.add(road);
-
-      // Flush yellow double center divider & dashed white lane markings over real asphalt
-      for (const cx of [-0.22, 0.22]) {
-        const centerLine = new THREE.Mesh(this.roadCenterLineGeo, this.roadYellowLineMat);
-        centerLine.position.set(cx, AVENUE_Y + 0.018, 0);
-        roadSeg.add(centerLine);
-      }
-      for (const lx of [-10.1, -7.15, 7.15, 10.1]) {
-        for (let dz = -BLOCK_LENGTH / 2 + 3.2; dz < BLOCK_LENGTH / 2; dz += 6.4) {
-          const dash = new THREE.Mesh(this.roadDashLineGeo, this.roadWhiteLineMat);
-          dash.position.set(lx, AVENUE_Y + 0.018, dz);
-          roadSeg.add(dash);
-        }
-      }
-
-      // Crisp white pedestrian zebra crosswalks (pasos peatonales) visible along both viaduct flanks
-      if (i % 2 === 0) {
-        for (let cx = -12.6; cx <= 12.6; cx += 1.65) {
-          if (Math.abs(cx) < 4.1) continue; // keep flanks crisp outside viaduct piers
-          const stripe = new THREE.Mesh(this.crosswalkStripeGeo, this.roadWhiteLineMat);
-          stripe.position.set(cx, AVENUE_Y + 0.026, -12.0);
-          roadSeg.add(stripe);
-        }
-      }
 
       // Outer sidewalks (x = ±15.5), warm streetlights & lower-sidewalk trees
       for (const side of [-1, 1] as const) {
@@ -802,11 +770,26 @@ export class CityScenery {
       const root = new THREE.Group();
       const avenue = new THREE.Group();
 
+      // Non-repeating architectural material palette breaking monotony between neighboring buildings:
+      // alternates graphite glass, warm brick, cool blue glass, dark concrete, bronze glass, charcoal masonry, slate glass
+      const facadePalette: ReadonlyArray<{ isGlass: boolean; style: 0 | 1 | 2; mat: THREE.MeshStandardMaterial }> = [
+        { isGlass: true, style: 0, mat: this.glassTowerMats[0] },       // dark graphite glass
+        { isGlass: false, style: 1, mat: this.classicBuildingMats[0] }, // warm weathered brick
+        { isGlass: true, style: 0, mat: this.glassTowerMats[1] },       // cool blue skyscraper glass
+        { isGlass: false, style: 2, mat: this.classicBuildingMats[1] }, // dark architectural concrete
+        { isGlass: true, style: 0, mat: this.glassTowerMats[2] },       // bronze corporate glass
+        { isGlass: false, style: 1, mat: this.classicBuildingMats[2] }, // charcoal masonry concrete
+        { isGlass: true, style: 0, mat: this.glassTowerMats[3] }        // slate-teal modern glass
+      ];
+
       // Open Avenue skyscrapers framing the wide visible lower avenue & traffic below (inner facade at x = ±17.2)
       const facadeOffset = 17.2;
       for (const side of [-1, 1] as const) {
-        const styleA = (i + (side > 0 ? 1 : 0)) % 3;
-        const styleB = (i + (side > 0 ? 2 : 1)) % 3;
+        const sideShift = side > 0 ? 3 : 0;
+        const specA = facadePalette[(i * 2 + sideShift) % facadePalette.length];
+        const specB = facadePalette[(i * 2 + sideShift + 1) % facadePalette.length];
+        const styleA = specA.style;
+        const styleB = specB.style;
 
         // --- Building 1 (z = -7.5) ---
         const w1 = 10 + ((i * 3) % 3) * 1.6;
@@ -821,10 +804,7 @@ export class CityScenery {
         const z1 = -7.5;
         const roofY1 = AVENUE_Y + h1;
 
-        const mat1 =
-          styleA === 0
-            ? this.glassTowerMats[(i + (side > 0 ? 1 : 0)) % this.glassTowerMats.length]
-            : this.classicBuildingMats[(i + (side > 0 ? 1 : 0)) % this.classicBuildingMats.length];
+        const mat1 = specA.mat;
 
         const b1 = new THREE.Mesh(this.unitBoxGeo, mat1);
         b1.scale.set(w1, h1, d1);
@@ -832,7 +812,7 @@ export class CityScenery {
         avenue.add(b1);
 
         // 3D facade pilasters & horizontal cornices breaking flat box surfaces
-        this.addFacadeRelief(avenue, side * facadeOffset, z1, d1, h1, side, styleA === 0);
+        this.addFacadeRelief(avenue, side * facadeOffset, z1, d1, h1, side, specA.isGlass);
 
         // Ground-floor illuminated shopfront vitrines + projecting eaves (aleros)
         const shopMat1 = this.shopfrontMats[(i + (side > 0 ? 0 : 1)) % this.shopfrontMats.length];
@@ -924,10 +904,7 @@ export class CityScenery {
         const z2 = 8.5;
         const roofY2 = AVENUE_Y + h2;
 
-        const mat2 =
-          styleB === 0
-            ? this.glassTowerMats[(i + 2 + (side > 0 ? 1 : 0)) % this.glassTowerMats.length]
-            : this.classicBuildingMats[(i + 1 + (side > 0 ? 1 : 0)) % this.classicBuildingMats.length];
+        const mat2 = specB.mat;
 
         const b2 = new THREE.Mesh(this.unitBoxGeo, mat2);
         b2.scale.set(w2, h2, d2);
@@ -935,7 +912,7 @@ export class CityScenery {
         avenue.add(b2);
 
         // 3D facade pilasters & horizontal cornices on Building 2
-        this.addFacadeRelief(avenue, side * facadeOffset, z2, d2, h2, side, styleB === 0);
+        this.addFacadeRelief(avenue, side * facadeOffset, z2, d2, h2, side, specB.isGlass);
 
         // Ground-floor glowing vitrines + projecting eaves (aleros) on Building 2
         const shopMat2 = this.shopfrontMats[(i + 1 + (side > 0 ? 1 : 0)) % this.shopfrontMats.length];
@@ -953,7 +930,7 @@ export class CityScenery {
 
         const cap2 = new THREE.Mesh(
           this.unitBoxGeo,
-          styleB === 0 ? this.darkMetalMat : this.corniceMat
+          specB.isGlass ? this.darkMetalMat : this.corniceMat
         );
         cap2.scale.set(w2 + 0.55, 0.62, d2 + 0.55);
         cap2.position.set(x2, roofY2 + 0.22, z2);

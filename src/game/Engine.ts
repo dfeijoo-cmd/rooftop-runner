@@ -6,7 +6,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { StatusBar } from '@capacitor/status-bar';
 import { AssetLoader, DEFAULT_SKY_HDR_PATH } from './AssetLoader';
-import { AudioManager } from './AudioManager';
+import { AudioManager, type MusicIntensity } from './AudioManager';
 import { CityScenery, type CityBiome } from './CityScenery';
 import { CoinManager, type CollectibleType, type PowerUpType } from './CoinManager';
 import { HapticsManager } from './HapticsManager';
@@ -114,6 +114,7 @@ export class Engine {
   private footTrailCooldown = 0;
   private nextMilestoneMeters = 100;
   private lastAnnouncedBiome: CityBiome = 'avenue';
+  private currentMusicIntensity: MusicIntensity = 'normal';
   private readonly activePowerUpHudBuffer: ActivePowerUpHudItem[] = [];
 
   // Combo, near-miss & arcade callout rotation state
@@ -360,6 +361,7 @@ export class Engine {
     this.particles.spawnCoinFountain(burstPos);
     this.audio.playExplosion();
     this.audio.playFeverStart();
+    this.syncMusicIntensity();
     this.haptics.medium();
 
     // Immediately rain 3 parallel lanes of coins ahead of the runner
@@ -580,6 +582,7 @@ export class Engine {
       this.jetpackTimer = JETPACK_DURATION;
       this.jetpackSpawnCooldown = 0.08;
       this.player.setJetpackActive(true);
+      this.syncMusicIntensity();
       this.hud.showCollectToast('🚀 ¡JETPACK!', 'powerup');
       this.hud.showArcadeCallout('¡LLUVIA DE MONEDAS!', 'fever');
       // Spawn immediate aerial coin & ball rain ahead of the soaring runner
@@ -588,6 +591,14 @@ export class Engine {
 
     this.hud.showCollectToast(profile.cheerPhrase, 'cheer');
     this.syncPowerUpHud();
+  }
+
+  private syncMusicIntensity(): void {
+    const next: MusicIntensity = this.feverTimer > 0 || this.jetpackTimer > 0 ? 'fever' : 'normal';
+    if (next !== this.currentMusicIntensity) {
+      this.currentMusicIntensity = next;
+      this.audio.setMusicIntensity(next);
+    }
   }
 
   private syncPowerUpHud(): void {
@@ -635,6 +646,8 @@ export class Engine {
     this.footTrailCooldown = 0;
     this.nextMilestoneMeters = 100;
     this.lastAnnouncedBiome = 'avenue';
+    this.currentMusicIntensity = 'normal';
+    this.audio.setMusicIntensity('normal');
 
     this.comboCount = 0;
     this.comboTimer = 0;
@@ -882,6 +895,7 @@ export class Engine {
       this.hud.updateScore(0, 0);
       this.hud.setState('PLAYING');
       this.initRunGameplayState();
+      this.audio.startMusic();
       this.lastTime = performance.now();
     }
   }
@@ -889,6 +903,7 @@ export class Engine {
   public pause(): void {
     if (this.state !== 'PLAYING') return;
     this.state = 'PAUSED';
+    this.audio.stopMusic();
     this.hud.setState('PAUSED');
   }
 
@@ -896,6 +911,9 @@ export class Engine {
     if (this.state !== 'PAUSED') return;
     this.state = 'PLAYING';
     this.lastTime = performance.now();
+    this.audio.unlock();
+    this.syncMusicIntensity();
+    this.audio.startMusic();
     this.hud.setState('PLAYING');
   }
 
@@ -925,12 +943,14 @@ export class Engine {
     this.lastTime = performance.now();
     this.hud.setState('PLAYING');
     this.initRunGameplayState();
+    this.audio.startMusic();
   }
 
   private triggerGameOver(): void {
     this.state = 'GAME_OVER';
     this.cameraShake = 0.68;
     this.hitStopTimer = 0;
+    this.audio.stopMusic();
     this.audio.resetStreak();
     this.audio.playCrash();
     this.audio.playExplosion();
@@ -1080,6 +1100,7 @@ export class Engine {
       this.feverTimer = Math.max(0, this.feverTimer - dt);
       this.feverCharge = this.feverTimer / FEVER_DURATION;
     }
+    this.syncMusicIntensity();
     this.hud.updateFever(this.feverCharge, this.feverTimer > 0);
     this.syncPowerUpHud();
 
