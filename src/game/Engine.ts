@@ -1,11 +1,18 @@
 import * as THREE from 'three';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { StatusBar } from '@capacitor/status-bar';
 import { AudioManager } from './AudioManager';
 import { CityScenery } from './CityScenery';
 import { CoinManager } from './CoinManager';
 import { HapticsManager } from './HapticsManager';
 import { InputController } from './InputController';
+import { ParticleSystem } from './ParticleSystem';
 import { Player } from './Player';
+import { TextureFactory } from './TextureFactory';
 import { TrackManager } from './TrackManager';
 import { Hud, type GameState } from '../ui/Hud';
 
@@ -13,11 +20,17 @@ const INITIAL_SPEED = 16;
 const MAX_SPEED = 34;
 const SPEED_RAMP_PER_SEC = 0.24;
 const MAX_DT = 0.05;
+const BASE_FOV = 66;
+const MAX_FOV = 77;
 
 export class Engine {
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly composer: EffectComposer;
+  private readonly bloomPass: UnrealBloomPass;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly textures: TextureFactory;
+  private readonly particles: ParticleSystem;
   private readonly player: Player;
   private readonly track: TrackManager;
   private readonly city: CityScenery;
@@ -27,7 +40,12 @@ export class Engine {
   private readonly audio: AudioManager;
   private readonly haptics: HapticsManager;
 
+  private readonly sunLight: THREE.DirectionalLight;
+  private readonly sunDirection = new THREE.Vector3();
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
+
   private readonly playerCenter = new THREE.Vector3();
+  private readonly impactPos = new THREE.Vector3();
   private state: GameState = 'READY';
   private rafId: number | null = null;
   private lastTime = 0;
@@ -38,6 +56,8 @@ export class Engine {
   private bestMeters = 0;
   private totalCoins = 0;
   private cameraShake = 0;
+  private cameraRoll = 0;
+  private prevPlayerX = 0;
 
   constructor(canvas: HTMLCanvasElement, uiContainer: HTMLElement) {
     this.audio = new AudioManager();
@@ -49,44 +69,59 @@ export class Engine {
       // Ignore on web or when StatusBar plugin is unavailable
     }
 
-    // Renderer tuned for 60 FPS mobile WebGL
+    // High-end WebGL 2 renderer tuned for flagship Android devices
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
       powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2.5);
+    const width = window.innerWidth;
+    const height = Math.max(1, window.innerHeight);
+    this.renderer.setPixelRatio(pixelRatio);
+    this.renderer.setSize(width, height, false);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.12;
 
-    // Scene & dusk-to-night urban skyline atmosphere
+    // Scene, physical Golden Hour Sky & warm atmospheric haze
     this.scene = new THREE.Scene();
-    this.scene.background = this.createSkyGradientTexture();
-    this.scene.fog = new THREE.FogExp2(0x162238, 0.0085);
+    this.scene.fog = new THREE.FogExp2(0xdabfa3, 0.0068);
 
-    this.camera = new THREE.PerspectiveCamera(
-      60,
-      window.innerWidth / Math.max(1, window.innerHeight),
-      0.5,
-      240
-    );
-    this.camera.position.set(0, 5.2, 8.6);
-    this.camera.lookAt(0, 1.8, -14);
+    this.camera = new THREE.PerspectiveCamera(BASE_FOV, width / height, 0.4, 340);
+    this.camera.position.set(0, 4.1, 7.2);
+    this.camera.lookAt(0, 1.8, -18);
 
-    this.setupLights();
+    this.setupPhysicalSkyAndEnvironment();
+    this.sunLight = this.setupLights();
+
+    // Post-processing pipeline: HalfFloat MSAA 4x -> RenderPass -> UnrealBloomPass -> OutputPass
+    const renderTarget = this.createComposerRenderTarget(width, height, pixelRatio);
+    this.composer = new EffectComposer(this.renderer, renderTarget);
+    this.composer.setPixelRatio(pixelRatio);
+    this.composer.setSize(width, height);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.42, 0.55, 0.88);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
+
+    // Shared 1024px PBR TextureFactory & GPU ParticleSystem
+    this.textures = TextureFactory.fromRenderer(this.renderer);
+    this.particles = new ParticleSystem();
 
     // Core world & runner modules
-    this.city = new CityScenery();
-    this.track = new TrackManager();
+    this.city = new CityScenery(this.textures);
+    this.track = new TrackManager(this.textures);
     this.player = new Player();
     this.coins = new CoinManager(() => {
       if (this.state !== 'PLAYING') return;
       this.runCoins += 1;
       this.audio.playCoin();
       this.haptics.light();
+      this.player.getCollectCenter(this.playerCenter);
+      this.particles.emitCoinBurst(this.playerCenter);
       this.hud.updateScore(this.distance, this.runCoins);
     });
 
@@ -95,8 +130,9 @@ export class Engine {
     this.scene.add(this.player.shadowMesh);
     this.scene.add(this.player.group);
     this.scene.add(this.coins.group);
+    this.scene.add(this.particles.group);
 
-    // Sync initial safe coin spawns so coins appear immediately behind title screen
+    // Sync initial safe coin spawns so coins glint immediately behind title screen
     this.coins.syncSpawns(this.track.getSafeCoinSpawns());
 
     // HUD & persistent records
@@ -169,54 +205,124 @@ export class Engine {
     this.rafId = requestAnimationFrame(this.loop);
   }
 
-  private createSkyGradientTexture(): THREE.CanvasTexture {
-    const canvas = document.createElement('canvas');
-    canvas.width = 4;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d')!;
-    const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0.0, '#0a1224');
-    grad.addColorStop(0.45, '#14233d');
-    grad.addColorStop(0.75, '#223352');
-    grad.addColorStop(1.0, '#3a3446');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 4, 256);
+  private createComposerRenderTarget(
+    width: number,
+    height: number,
+    pixelRatio: number
+  ): THREE.WebGLRenderTarget {
+    const rtWidth = Math.max(1, Math.floor(width * pixelRatio));
+    const rtHeight = Math.max(1, Math.floor(height * pixelRatio));
+    const isWebGL2 = this.renderer.capabilities.isWebGL2;
+    const msaaSamples = isWebGL2 ? Math.min(4, this.renderer.capabilities.maxSamples || 4) : 0;
 
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
+    try {
+      return new THREE.WebGLRenderTarget(rtWidth, rtHeight, {
+        type: THREE.HalfFloatType,
+        samples: msaaSamples
+      });
+    } catch {
+      return new THREE.WebGLRenderTarget(rtWidth, rtHeight, {
+        type: THREE.HalfFloatType
+      });
+    }
   }
 
-  private setupLights(): void {
-    const hemi = new THREE.HemisphereLight(0x9ec5f8, 0x262133, 0.92);
+  private configureSkyUniforms(sky: Sky): void {
+    const uniforms = sky.material.uniforms;
+    uniforms['turbidity'].value = 6.5;
+    uniforms['rayleigh'].value = 2.1;
+    uniforms['mieCoefficient'].value = 0.006;
+    uniforms['mieDirectionalG'].value = 0.84;
+    uniforms['sunPosition'].value.copy(this.sunDirection);
+  }
+
+  private setupPhysicalSkyAndEnvironment(): void {
+    // Golden hour sun: ~13° elevation, azimuth pointing left-forward (-x, +y, -z)
+    const phi = THREE.MathUtils.degToRad(90 - 13);
+    const theta = THREE.MathUtils.degToRad(-142);
+    this.sunDirection.setFromSphericalCoords(1, phi, theta);
+
+    const sky = new Sky();
+    sky.scale.setScalar(450000);
+    this.configureSkyUniforms(sky);
+    this.scene.add(sky);
+
+    // Bake HDR PMREM environment directly from physical sky for realistic PBR reflections
+    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    pmremGenerator.compileEquirectangularShader();
+
+    const envScene = new THREE.Scene();
+    const envSky = new Sky();
+    envSky.scale.setScalar(450000);
+    this.configureSkyUniforms(envSky);
+    envScene.add(envSky);
+
+    this.envRenderTarget = pmremGenerator.fromScene(envScene, 0.04);
+    this.scene.environment = this.envRenderTarget.texture;
+    this.scene.environmentIntensity = 1.35;
+
+    pmremGenerator.dispose();
+    envSky.geometry.dispose();
+    envSky.material.dispose();
+  }
+
+  private setupLights(): THREE.DirectionalLight {
+    // Sky-to-warm-ground ambient fill
+    const hemi = new THREE.HemisphereLight(0x8ec5ff, 0x5a4638, 1.0);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xffdfb0, 1.38);
-    key.position.set(16, 28, 12);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.camera.near = 4;
-    key.shadow.camera.far = 85;
-    key.shadow.camera.left = -14;
-    key.shadow.camera.right = 14;
-    key.shadow.camera.top = 18;
-    key.shadow.camera.bottom = -28;
-    key.shadow.bias = -0.0008;
-    this.scene.add(key);
+    // Primary Golden Hour sun directional light with 2048x2048 compact shadow frustum
+    const sun = new THREE.DirectionalLight(0xffe1b8, 3.0);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.035;
+    sun.shadow.camera.near = 4;
+    sun.shadow.camera.far = 135;
+    sun.shadow.camera.left = -28;
+    sun.shadow.camera.right = 28;
+    sun.shadow.camera.top = 28;
+    sun.shadow.camera.bottom = -28;
+    sun.position.set(
+      this.sunDirection.x * 58,
+      Math.max(26, this.sunDirection.y * 58 + 18),
+      this.sunDirection.z * 58
+    );
+    sun.target.position.set(0, 0, -10);
+    this.scene.add(sun);
+    this.scene.add(sun.target);
 
-    // Subtle cool skyline rim light to separate trains and runner from dark city backdrop
-    const rim = new THREE.DirectionalLight(0x38bdf8, 0.52);
-    rim.position.set(-18, 12, -20);
+    // Subtle warm cinematic backlight to rim-sculpt runner and metallic trains
+    const rim = new THREE.DirectionalLight(0xffb470, 0.8);
+    rim.position.set(16, 11, 20);
     this.scene.add(rim);
+
+    return sun;
+  }
+
+  private updateSunShadowFrustum(): void {
+    const targetZ = this.player.group.position.z - 10;
+    const targetX = this.player.x * 0.4;
+    this.sunLight.target.position.set(targetX, 0, targetZ);
+    this.sunLight.position.set(
+      targetX + this.sunDirection.x * 58,
+      Math.max(26, this.sunDirection.y * 58 + 18),
+      targetZ + this.sunDirection.z * 58
+    );
+    this.sunLight.target.updateMatrixWorld();
   }
 
   private handleResize = (): void => {
     const w = window.innerWidth;
     const h = Math.max(1, window.innerHeight);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2.5);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(w, h, false);
+    this.composer.setPixelRatio(pixelRatio);
+    this.composer.setSize(w, h);
+    this.bloomPass.resolution.set(w, h);
   };
 
   private handleVisibilityChange = (): void => {
@@ -233,6 +339,9 @@ export class Engine {
       this.speed = INITIAL_SPEED;
       this.distance = 0;
       this.runCoins = 0;
+      this.cameraShake = 0;
+      this.cameraRoll = 0;
+      this.prevPlayerX = this.player.x;
       this.hud.updateScore(0, 0);
       this.hud.setState('PLAYING');
       this.lastTime = performance.now();
@@ -259,15 +368,18 @@ export class Engine {
     this.city.reset();
     this.player.reset();
     this.coins.reset();
+    this.particles.reset();
     this.coins.syncSpawns(this.track.getSafeCoinSpawns());
 
     this.speed = INITIAL_SPEED;
     this.distance = 0;
     this.runCoins = 0;
     this.cameraShake = 0;
+    this.cameraRoll = 0;
+    this.prevPlayerX = 0;
 
-    this.camera.position.set(0, 5.2, 8.6);
-    this.camera.fov = 60;
+    this.camera.position.set(0, 4.0, 7.0);
+    this.camera.fov = BASE_FOV;
     this.camera.updateProjectionMatrix();
 
     this.hud.updateScore(0, 0);
@@ -278,10 +390,13 @@ export class Engine {
 
   private triggerGameOver(): void {
     this.state = 'GAME_OVER';
-    this.cameraShake = 0.55;
+    this.cameraShake = 0.58;
     this.audio.resetStreak();
     this.audio.playCrash();
     this.haptics.error();
+
+    this.impactPos.set(this.player.x, this.player.y, this.player.group.position.z);
+    this.particles.emitCrashBurst(this.impactPos);
 
     const finalMeters = Math.floor(this.distance);
     const isNewBest = finalMeters > this.bestMeters;
@@ -306,22 +421,31 @@ export class Engine {
     }
 
     if (this.state === 'READY') {
-      // Gentle living city preview behind the title screen
-      this.city.update(dt, 4.5);
+      // Crisp living Golden Hour metropolis preview behind title screen
+      this.city.update(dt, 4.2);
       this.player.update(dt, 0, false);
-      const t = performance.now() * 0.0005;
-      this.camera.position.set(Math.sin(t) * 1.4, 5.0, 8.8);
-      this.camera.lookAt(0, 2.0, -14);
+      this.particles.update(dt, 0, false, 0, 0);
+      this.updateSunShadowFrustum();
+
+      const t = performance.now() * 0.00045;
+      this.camera.position.set(Math.sin(t) * 1.45, 3.85 + Math.cos(t * 0.8) * 0.16, 6.8);
+      if (Math.abs(this.camera.fov - BASE_FOV) > 0.05) {
+        this.camera.fov = BASE_FOV;
+        this.camera.updateProjectionMatrix();
+      }
+      this.camera.lookAt(0, 2.25, -20);
       return;
     }
 
     if (this.state === 'GAME_OVER') {
-      // Settle subtle impact shake after crash
+      // Settle impact shake and finish lingering crash particles
+      this.particles.update(dt, 0, false, this.player.x, this.player.y);
       if (this.cameraShake > 0.001) {
-        this.cameraShake = Math.max(0, this.cameraShake - dt * 1.8);
+        this.cameraShake = Math.max(0, this.cameraShake - dt * 1.9);
         const sx = (Math.random() - 0.5) * this.cameraShake;
         const sy = (Math.random() - 0.5) * this.cameraShake;
-        this.camera.position.set(this.player.x * 0.55 + sx, this.player.y * 0.5 + 5.1 + sy, 8.5);
+        this.camera.position.set(this.player.x * 0.55 + sx, this.player.y * 0.54 + 3.95 + sy, 7.0);
+        this.camera.lookAt(this.player.x * 0.45, this.player.y * 0.5 + 1.65, -18);
       }
       return;
     }
@@ -333,10 +457,12 @@ export class Engine {
     this.track.update(dt, this.speed);
     this.city.update(dt, this.speed);
 
-    // Sync any newly generated coin spawn patterns from track
+    // Sync newly generated coin spawn patterns from track
     this.coins.syncSpawns(this.track.getSafeCoinSpawns());
 
-    // Update runner kinematics and resolve ground/roof/obstacle collisions
+    // Capture pre-step airborne state to trigger landing particles & micro-shake
+    const wasGrounded = this.player.isGrounded;
+    const preVy = this.player.vy;
     const prevY = this.player.previousY;
     this.player.update(dt, this.speed, true);
 
@@ -356,25 +482,61 @@ export class Engine {
       this.player.isGrounded = true;
     }
 
-    // Coins rotation, magnet pull, and collection
+    // Landing impact feedback (dust, metallic sparks & camera micro-shake)
+    if (!wasGrounded && this.player.isGrounded) {
+      const heavyLanding = preVy < -17.5 || this.player.isSliding;
+      const onTrainRoof = collision.groundY > 0.5;
+      this.impactPos.set(this.player.x, this.player.y, this.player.group.position.z);
+      this.particles.emitLandingBurst(this.impactPos, heavyLanding, onTrainRoof);
+      if (heavyLanding) {
+        this.cameraShake = Math.max(this.cameraShake, 0.22);
+        this.haptics.light();
+      }
+    }
+
+    // Coins rotation, magnet pull & collection
     this.player.getCollectCenter(this.playerCenter);
     this.coins.update(dt, this.speed, this.playerCenter);
 
-    // Smooth camera tracking lane & rooftop elevation
-    const targetCamX = this.player.x * 0.55;
-    const targetCamY = 5.1 + this.player.y * 0.52;
-    const camLerp = 1 - Math.exp(-8 * dt);
+    // GPU particles & peripheral kinetic speed lines
+    this.particles.update(dt, this.speed, true, this.player.x * 0.55, this.player.y * 0.5);
+
+    // Keep 2048x2048 sun shadow frustum centered around player & upcoming obstacles
+    this.updateSunShadowFrustum();
+
+    // Cinematic low chase camera with dynamic FOV, lane banking roll & impact micro-shake
+    const lateralSpeed = (this.player.x - this.prevPlayerX) / Math.max(dt, 0.0001);
+    this.prevPlayerX = this.player.x;
+
+    const targetCamX = this.player.x * 0.56;
+    const targetCamY = 3.85 + this.player.y * 0.55;
+    const camLerp = 1 - Math.exp(-8.5 * dt);
     this.camera.position.x += (targetCamX - this.camera.position.x) * camLerp;
     this.camera.position.y += (targetCamY - this.camera.position.y) * camLerp;
-    this.camera.position.z = 8.4;
+    this.camera.position.z = 6.95;
 
-    const targetFov = 59 + ((this.speed - INITIAL_SPEED) / (MAX_SPEED - INITIAL_SPEED)) * 7;
-    if (Math.abs(targetFov - this.camera.fov) > 0.05) {
-      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 4);
+    let shakeX = 0;
+    let shakeY = 0;
+    if (this.cameraShake > 0.001) {
+      this.cameraShake = Math.max(0, this.cameraShake - dt * 2.4);
+      shakeX = (Math.random() - 0.5) * this.cameraShake;
+      shakeY = (Math.random() - 0.5) * this.cameraShake;
+    }
+
+    const speedRatio = (this.speed - INITIAL_SPEED) / (MAX_SPEED - INITIAL_SPEED);
+    const targetFov = BASE_FOV + speedRatio * (MAX_FOV - BASE_FOV);
+    if (Math.abs(targetFov - this.camera.fov) > 0.04) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 4.5);
       this.camera.updateProjectionMatrix();
     }
 
-    this.camera.lookAt(this.player.x * 0.45, this.player.y * 0.48 + 1.85, -14);
+    const targetRoll = THREE.MathUtils.clamp(-lateralSpeed * 0.0042, -0.042, 0.042);
+    this.cameraRoll += (targetRoll - this.cameraRoll) * Math.min(1, dt * 9);
+
+    this.camera.position.x += shakeX;
+    this.camera.position.y += shakeY;
+    this.camera.lookAt(this.player.x * 0.44, this.player.y * 0.52 + 1.62, -18);
+    this.camera.rotation.z += this.cameraRoll;
 
     // Update HUD distance display
     this.hud.updateScore(this.distance, this.runCoins);
@@ -387,7 +549,7 @@ export class Engine {
     const dt = Math.min(MAX_DT, Math.max(0, rawDt));
 
     this.update(dt);
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
   };
 
   public destroy(): void {
@@ -400,6 +562,10 @@ export class Engine {
     this.input.destroy();
     this.audio.destroy();
     this.hud.destroy();
+    this.particles.dispose();
+    this.textures.dispose();
+    this.envRenderTarget?.dispose();
+    this.composer.dispose();
     this.renderer.dispose();
   }
 }
