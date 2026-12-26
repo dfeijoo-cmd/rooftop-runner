@@ -16,34 +16,34 @@ const BILLBOARD_DEFS = [
   {
     title: "KAKA'S EDITION",
     sub: 'ROOFTOP SURFERS · SPECIAL',
-    accentA: '#ffd54f',
-    accentB: '#ff3d00',
-    bgA: '#1a090d',
-    bgB: '#3a0d16'
+    accentA: '#f5b82e',
+    accentB: '#e63917',
+    bgA: '#0b0508',
+    bgB: '#220810'
   },
   {
     title: 'RUN THE ROOFTOPS',
     sub: 'ENDLESS SKYLINE PARKOUR',
-    accentA: '#38bdf8',
-    accentB: '#fbbf24',
-    bgA: '#08182b',
-    bgB: '#123154'
+    accentA: '#22b8e6',
+    accentB: '#e59f1f',
+    bgA: '#050e1a',
+    bgB: '#0c2038'
   },
   {
     title: 'MIDNIGHT FESTIVAL',
     sub: 'LIVE CITY ARENA · 2026',
-    accentA: '#fb7185',
-    accentB: '#f59e0b',
-    bgA: '#1b0d26',
-    bgB: '#3b1138'
+    accentA: '#e85574',
+    accentB: '#d98416',
+    bgA: '#0f0717',
+    bgB: '#250b24'
   },
   {
     title: 'METRO 2026',
     sub: 'HIGH-SPEED ELEVATED EXPRESS',
-    accentA: '#22d3ee',
-    accentB: '#f8fafc',
-    bgA: '#071b24',
-    bgB: '#0f3647'
+    accentA: '#1cbcd4',
+    accentB: '#c8d6e5',
+    bgA: '#051017',
+    bgB: '#0a2230'
   }
 ] as const;
 
@@ -74,6 +74,7 @@ export class TextureFactory {
   private trainSide?: PbrTextureSet;
   private trainFront?: PbrTextureSet;
   private trainRoof?: PbrTextureSet;
+  private hvacGrille?: PbrTextureSet;
   private avenueAsphalt?: PbrTextureSet;
   private readonly glassTowers = new Map<number, PbrTextureSet>();
   private readonly classicBuildings = new Map<number, PbrTextureSet>();
@@ -177,8 +178,8 @@ export class TextureFactory {
   }
 
   /**
-   * a) Viaduct concrete & ballast deck (1024x1024): fine aggregate grain,
-   *    expansion joints, and subtle worn-path sheen.
+   * a) Viaduct concrete & ballast deck (1024x1024): worn dark gray concrete
+   *    (#383d44-#4a5058), oil streaks, dark expansion joints, and 0.55-0.85 roughness.
    */
   public getViaductConcrete(): PbrTextureSet {
     if (this.viaductConcrete) return this.viaductConcrete;
@@ -189,96 +190,131 @@ export class TextureFactory {
     const { canvas: roughC, ctx: rCtx } = createCanvas(size, size);
     const rand = makeRng(104729);
 
-    // Base sunlit architectural concrete tone
-    aCtx.fillStyle = '#737982';
+    // Worn dark architectural concrete base (#383d44 to #4a5058)
+    const baseGrad = aCtx.createLinearGradient(0, 0, size, 0);
+    baseGrad.addColorStop(0.0, '#383d44');
+    baseGrad.addColorStop(0.28, '#464c54');
+    baseGrad.addColorStop(0.5, '#4a5058');
+    baseGrad.addColorStop(0.72, '#444a52');
+    baseGrad.addColorStop(1.0, '#383d44');
+    aCtx.fillStyle = baseGrad;
     aCtx.fillRect(0, 0, size, size);
+
     hCtx.fillStyle = '#808080';
     hCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = '#d4d4d4'; // ~0.83 roughness
+    rCtx.fillStyle = '#c4c4c4'; // ~0.77 base concrete roughness (within 0.55-0.85)
     rCtx.fillRect(0, 0, size, size);
 
-    // Subtle concrete slab tonal variation
-    for (let i = 0; i < 420; i++) {
+    // Weathered concrete slab mottling & damp patches
+    for (let i = 0; i < 480; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      const r = 18 + rand() * 72;
-      const shade = rand() > 0.5 ? 'rgba(255,248,238,0.032)' : 'rgba(24,28,36,0.045)';
-      aCtx.fillStyle = shade;
+      const r = 18 + rand() * 78;
+      const lighter = rand() > 0.54;
+      aCtx.fillStyle = lighter ? 'rgba(92,98,108,0.065)' : 'rgba(18,21,26,0.085)';
       aCtx.beginPath();
       aCtx.arc(x, y, r, 0, Math.PI * 2);
       aCtx.fill();
 
-      hCtx.fillStyle = rand() > 0.5 ? 'rgba(220,220,220,0.04)' : 'rgba(40,40,40,0.04)';
+      hCtx.fillStyle = lighter ? 'rgba(210,210,210,0.045)' : 'rgba(42,42,42,0.05)';
       hCtx.beginPath();
       hCtx.arc(x, y, r * 0.85, 0, Math.PI * 2);
       hCtx.fill();
+
+      // Varied roughness pockets between 0.55 (140) and 0.85 (217)
+      const rv = lighter ? 208 : 150;
+      rCtx.fillStyle = `rgba(${rv},${rv},${rv},0.22)`;
+      rCtx.beginPath();
+      rCtx.arc(x, y, r * 0.9, 0, Math.PI * 2);
+      rCtx.fill();
     }
 
-    // Track ballast strips under the 3 lanes
+    // Track ballast corridors & dark oil/grease streaks under the 3 lanes
     const laneCenters = [size * 0.21, size * 0.5, size * 0.79];
     for (const cx of laneCenters) {
-      const bw = 188;
-      aCtx.fillStyle = 'rgba(54, 58, 66, 0.36)';
+      const bw = 196;
+      aCtx.fillStyle = 'rgba(24, 27, 32, 0.52)';
       aCtx.fillRect(cx - bw / 2, 0, bw, size);
 
-      // Subtle wear sheen along runner / rail corridor
-      const wearGrad = rCtx.createLinearGradient(cx - 56, 0, cx + 56, 0);
-      wearGrad.addColorStop(0, 'rgba(220,220,220,0)');
-      wearGrad.addColorStop(0.5, 'rgba(130,130,130,0.65)');
-      wearGrad.addColorStop(1, 'rgba(220,220,220,0)');
+      // Centerline oil & brake-dust stain band (slightly lower roughness ~0.56)
+      const oilGrad = aCtx.createLinearGradient(cx - 58, 0, cx + 58, 0);
+      oilGrad.addColorStop(0, 'rgba(14,16,20,0)');
+      oilGrad.addColorStop(0.5, 'rgba(12,14,18,0.58)');
+      oilGrad.addColorStop(1, 'rgba(14,16,20,0)');
+      aCtx.fillStyle = oilGrad;
+      aCtx.fillRect(cx - 58, 0, 116, size);
+
+      const wearGrad = rCtx.createLinearGradient(cx - 54, 0, cx + 54, 0);
+      wearGrad.addColorStop(0, 'rgba(196,196,196,0)');
+      wearGrad.addColorStop(0.5, 'rgba(142,142,142,0.78)'); // ~0.56 roughness
+      wearGrad.addColorStop(1, 'rgba(196,196,196,0)');
       rCtx.fillStyle = wearGrad;
-      rCtx.fillRect(cx - 56, 0, 112, size);
+      rCtx.fillRect(cx - 54, 0, 108, size);
+
+      // Irregular longitudinal oil drips along rails
+      for (let d = 0; d < 28; d++) {
+        const dx = cx + (rand() - 0.5) * 124;
+        const dy = rand() * size;
+        const dw = 4 + rand() * 14;
+        const dh = 45 + rand() * 140;
+        aCtx.fillStyle = `rgba(10, 12, 16, ${0.14 + rand() * 0.22})`;
+        aCtx.fillRect(dx, dy, dw, dh);
+        rCtx.fillStyle = 'rgba(140, 140, 140, 0.45)';
+        rCtx.fillRect(dx, dy, dw, dh);
+      }
     }
 
-    // Fine concrete & gravel aggregate speckles
+    // Fine concrete & dark gravel aggregate speckles
     for (let i = 0; i < 18000; i++) {
       const x = (rand() * size) | 0;
       const y = (rand() * size) | 0;
       const w = 1 + ((rand() * 3) | 0);
       const h = 1 + ((rand() * 3) | 0);
       const v = rand();
-      if (v > 0.6) {
-        aCtx.fillStyle = 'rgba(235, 232, 224, 0.14)';
+      if (v > 0.65) {
+        aCtx.fillStyle = 'rgba(120, 126, 134, 0.16)';
         hCtx.fillStyle = 'rgba(215, 215, 215, 0.24)';
       } else if (v > 0.25) {
-        aCtx.fillStyle = 'rgba(38, 42, 48, 0.17)';
-        hCtx.fillStyle = 'rgba(55, 55, 55, 0.24)';
+        aCtx.fillStyle = 'rgba(16, 18, 22, 0.24)';
+        hCtx.fillStyle = 'rgba(52, 52, 52, 0.24)';
       } else {
-        aCtx.fillStyle = 'rgba(108, 96, 84, 0.15)';
+        aCtx.fillStyle = 'rgba(54, 48, 42, 0.18)';
         hCtx.fillStyle = 'rgba(155, 155, 155, 0.2)';
       }
       aCtx.fillRect(x, y, w, h);
       hCtx.fillRect(x, y, w, h);
     }
 
-    // Concrete expansion joints (horizontal & longitudinal)
+    // Deep dark concrete expansion joints (horizontal & longitudinal)
     for (let y = 0; y < size; y += 256) {
-      aCtx.fillStyle = 'rgba(24, 28, 34, 0.65)';
-      aCtx.fillRect(0, y, size, 5);
-      aCtx.fillStyle = 'rgba(225, 228, 234, 0.22)';
-      aCtx.fillRect(0, y + 5, size, 3);
+      aCtx.fillStyle = 'rgba(10, 12, 16, 0.85)';
+      aCtx.fillRect(0, y, size, 6);
+      aCtx.fillStyle = 'rgba(95, 102, 112, 0.24)';
+      aCtx.fillRect(0, y + 6, size, 3);
 
-      hCtx.fillStyle = '#181818';
+      hCtx.fillStyle = '#141414';
       hCtx.fillRect(0, y, size, 6);
-      hCtx.fillStyle = '#c8c8c8';
+      hCtx.fillStyle = '#c4c4c4';
       hCtx.fillRect(0, y + 6, size, 3);
 
-      rCtx.fillStyle = '#f4f4f4';
+      rCtx.fillStyle = '#d9d9d9'; // ~0.85 roughness inside joints
       rCtx.fillRect(0, y, size, 6);
     }
 
     for (const gx of [340, 684]) {
-      aCtx.fillStyle = 'rgba(28, 32, 38, 0.45)';
-      aCtx.fillRect(gx, 0, 4, size);
-      hCtx.fillStyle = '#2a2a2a';
-      hCtx.fillRect(gx, 0, 4, size);
+      aCtx.fillStyle = 'rgba(12, 14, 18, 0.68)';
+      aCtx.fillRect(gx, 0, 5, size);
+      hCtx.fillStyle = '#222222';
+      hCtx.fillRect(gx, 0, 5, size);
+      rCtx.fillStyle = '#d8d8d8';
+      rCtx.fillRect(gx, 0, 5, size);
     }
 
     this.viaductConcrete = {
       map: this.registerTexture(albedoC, true, THREE.RepeatWrapping, THREE.RepeatWrapping, 1, 3),
       normalMap: this.createNormalMapFromHeight(
         heightC,
-        2.8,
+        3.0,
         THREE.RepeatWrapping,
         THREE.RepeatWrapping,
         1,
@@ -297,8 +333,8 @@ export class TextureFactory {
   }
 
   /**
-   * b) Brushed stainless steel train side (1024x1024): metal panels, rivets,
-   *    dark polarized low-roughness windows, metallic accent stripes.
+   * b) Dark gunmetal steel train side (1024x1024): #2d333b-#454d58 steel panels,
+   *    rivets, corrugations, almost-black #0b0f14 low-roughness (0.08) windows.
    */
   public getTrainSidePbr(): PbrTextureSet {
     if (this.trainSide) return this.trainSide;
@@ -311,95 +347,105 @@ export class TextureFactory {
     const { canvas: emissiveC, ctx: eCtx } = createCanvas(w, h);
     const rand = makeRng(22911);
 
-    // Base brushed stainless metallic albedo
+    // Dark gunmetal steel albedo (#2d333b to #454d58 — zero bright silver/white)
     const bodyGrad = aCtx.createLinearGradient(0, 0, 0, h);
-    bodyGrad.addColorStop(0.0, '#dce4ee');
-    bodyGrad.addColorStop(0.18, '#c5d0dc');
-    bodyGrad.addColorStop(0.55, '#aebbc9');
-    bodyGrad.addColorStop(0.84, '#7d8a9a');
-    bodyGrad.addColorStop(1.0, '#4c5664');
+    bodyGrad.addColorStop(0.0, '#454d58');
+    bodyGrad.addColorStop(0.22, '#3d4550');
+    bodyGrad.addColorStop(0.58, '#363d47');
+    bodyGrad.addColorStop(0.84, '#2d333b');
+    bodyGrad.addColorStop(1.0, '#1f242b');
     aCtx.fillStyle = bodyGrad;
     aCtx.fillRect(0, 0, w, h);
 
     hCtx.fillStyle = '#848484';
     hCtx.fillRect(0, 0, w, h);
 
-    rCtx.fillStyle = '#484848'; // brushed metal ~0.28 base roughness
+    rCtx.fillStyle = '#565656'; // gunmetal brushed steel base roughness
     rCtx.fillRect(0, 0, w, h);
 
     eCtx.fillStyle = '#000000';
     eCtx.fillRect(0, 0, w, h);
 
-    // Horizontal brushed metal micro-grain
+    // Fine horizontal brushed steel micro-grain & urban weathering
     for (let y = 0; y < h; y += 2) {
-      const alpha = 0.025 + rand() * 0.04;
-      const bright = rand() > 0.5;
-      aCtx.fillStyle = bright ? `rgba(255,255,255,${alpha})` : `rgba(20,30,45,${alpha})`;
+      const alpha = 0.03 + rand() * 0.05;
+      const bright = rand() > 0.55;
+      aCtx.fillStyle = bright ? `rgba(140,152,168,${alpha})` : `rgba(10,13,18,${alpha * 1.3})`;
       aCtx.fillRect(0, y, w, 1);
 
-      hCtx.fillStyle = bright ? 'rgba(165,165,165,0.22)' : 'rgba(98,98,98,0.22)';
+      hCtx.fillStyle = bright ? 'rgba(165,165,165,0.22)' : 'rgba(92,92,92,0.24)';
       hCtx.fillRect(0, y, w, 1);
 
-      rCtx.fillStyle = bright ? 'rgba(60,60,60,0.25)' : 'rgba(92,92,92,0.25)';
+      rCtx.fillStyle = bright ? 'rgba(68,68,68,0.28)' : 'rgba(108,108,108,0.28)';
       rCtx.fillRect(0, y, w, 1);
     }
 
-    // Lower ribbed stainless steel skirt corrugations
-    for (let y = 735; y < 940; y += 22) {
-      aCtx.fillStyle = 'rgba(255,255,255,0.16)';
-      aCtx.fillRect(0, y, w, 6);
-      aCtx.fillStyle = 'rgba(15,23,42,0.28)';
-      aCtx.fillRect(0, y + 6, w, 6);
+    // Lower ribbed gunmetal steel skirt corrugations
+    for (let y = 735; y < 944; y += 18) {
+      aCtx.fillStyle = 'rgba(110,122,138,0.22)';
+      aCtx.fillRect(0, y, w, 5);
+      aCtx.fillStyle = 'rgba(8,11,16,0.52)';
+      aCtx.fillRect(0, y + 5, w, 6);
 
-      hCtx.fillStyle = '#c8c8c8';
-      hCtx.fillRect(0, y, w, 8);
-      hCtx.fillStyle = '#424242';
-      hCtx.fillRect(0, y + 8, w, 8);
+      hCtx.fillStyle = '#d0d0d0';
+      hCtx.fillRect(0, y, w, 7);
+      hCtx.fillStyle = '#363636';
+      hCtx.fillRect(0, y + 7, w, 7);
     }
 
-    // Metallic livery stripes (electric cobalt & sunset gold-orange)
-    const stripeGrad = aCtx.createLinearGradient(0, 610, 0, 690);
-    stripeGrad.addColorStop(0, '#0284c7');
-    stripeGrad.addColorStop(0.5, '#0ea5e9');
-    stripeGrad.addColorStop(1, '#0369a1');
+    // Deep industrial transit livery stripe (slate-steel blue & amber-ochre)
+    const stripeGrad = aCtx.createLinearGradient(0, 610, 0, 686);
+    stripeGrad.addColorStop(0, '#174263');
+    stripeGrad.addColorStop(0.5, '#1e547d');
+    stripeGrad.addColorStop(1, '#12334d');
     aCtx.fillStyle = stripeGrad;
     aCtx.fillRect(0, 608, w, 74);
 
-    aCtx.fillStyle = '#f59e0b';
-    aCtx.fillRect(0, 686, w, 28);
-    aCtx.fillStyle = '#fef3c7';
-    aCtx.fillRect(0, 682, w, 5);
+    aCtx.fillStyle = '#b56c12';
+    aCtx.fillRect(0, 686, w, 24);
+    aCtx.fillStyle = '#6c7785';
+    aCtx.fillRect(0, 682, w, 4);
 
-    rCtx.fillStyle = '#2e2e2e'; // glossy metallic paint stripe
-    rCtx.fillRect(0, 608, w, 106);
+    rCtx.fillStyle = '#404040';
+    rCtx.fillRect(0, 608, w, 102);
 
-    // Upper dark window fascia band
-    aCtx.fillStyle = '#1b2432';
+    // Upper dark charcoal window fascia band
+    aCtx.fillStyle = '#151920';
     aCtx.fillRect(0, 172, w, 392);
-    rCtx.fillStyle = '#242424';
+    rCtx.fillStyle = '#323232';
     rCtx.fillRect(0, 172, w, 392);
 
-    // 4 carriage bays: doors, panoramic polarized windows, panel seams & rivets
+    // Subtle rain-streak grime below roofline
+    for (let s = 0; s < 90; s++) {
+      const sx = rand() * w;
+      const sh = 40 + rand() * 140;
+      aCtx.fillStyle = `rgba(8, 10, 14, ${0.12 + rand() * 0.16})`;
+      aCtx.fillRect(sx, 0, 2 + rand() * 4, sh);
+    }
+
+    // 4 carriage bays: doors, almost-black polarized windows, marked seams & rivets
     for (let i = 0; i < 4; i++) {
       const bx = i * 256;
 
-      // Vertical steel panel seam
-      aCtx.fillStyle = 'rgba(15, 23, 42, 0.65)';
-      aCtx.fillRect(bx, 0, 4, h);
-      hCtx.fillStyle = '#222222';
-      hCtx.fillRect(bx, 0, 4, h);
+      // Deep vertical steel panel seam
+      aCtx.fillStyle = 'rgba(7, 10, 14, 0.85)';
+      aCtx.fillRect(bx, 0, 5, h);
+      aCtx.fillStyle = 'rgba(115, 126, 140, 0.2)';
+      aCtx.fillRect(bx + 5, 0, 2, h);
+      hCtx.fillStyle = '#181818';
+      hCtx.fillRect(bx, 0, 5, h);
 
-      // Rivet lines flanking panel seam
-      for (let ry = 40; ry < h - 40; ry += 42) {
-        for (const rx of [bx + 12, bx + 244]) {
-          aCtx.fillStyle = 'rgba(240, 246, 255, 0.45)';
+      // Crisp rivet lines flanking panel seam
+      for (let ry = 40; ry < h - 40; ry += 40) {
+        for (const rx of [bx + 14, bx + 242]) {
+          aCtx.fillStyle = 'rgba(130, 142, 158, 0.5)';
           aCtx.beginPath();
-          aCtx.arc(rx, ry, 3.2, 0, Math.PI * 2);
+          aCtx.arc(rx, ry, 3.0, 0, Math.PI * 2);
           aCtx.fill();
 
-          hCtx.fillStyle = '#e8e8e8';
+          hCtx.fillStyle = '#ededed';
           hCtx.beginPath();
-          hCtx.arc(rx, ry, 3.8, 0, Math.PI * 2);
+          hCtx.arc(rx, ry, 3.6, 0, Math.PI * 2);
           hCtx.fill();
         }
       }
@@ -407,27 +453,27 @@ export class TextureFactory {
       // Sliding double door recess
       const dx = bx + 22;
       const dw = 68;
-      aCtx.strokeStyle = '#0f172a';
+      aCtx.strokeStyle = '#090c11';
       aCtx.lineWidth = 6;
       aCtx.strokeRect(dx, 136, dw, 810);
-      hCtx.strokeStyle = '#202020';
+      hCtx.strokeStyle = '#181818';
       hCtx.lineWidth = 8;
       hCtx.strokeRect(dx, 136, dw, 810);
-      rCtx.strokeStyle = '#d0d0d0'; // matte rubber gasket
+      rCtx.strokeStyle = '#c8c8c8'; // matte rubber gasket
       rCtx.lineWidth = 8;
       rCtx.strokeRect(dx, 136, dw, 810);
 
-      // Door polarized window
-      aCtx.fillStyle = '#0b1422';
+      // Door polarized window (#0b0f14, roughness 0.08 -> #141414)
+      aCtx.fillStyle = '#0b0f14';
       aCtx.fillRect(dx + 12, 206, dw - 24, 304);
-      hCtx.fillStyle = '#404040';
+      hCtx.fillStyle = '#383838';
       hCtx.fillRect(dx + 12, 206, dw - 24, 304);
-      rCtx.fillStyle = '#0f0f0f'; // mirror-smooth glass (~0.06)
+      rCtx.fillStyle = '#141414';
       rCtx.fillRect(dx + 12, 206, dw - 24, 304);
 
-      // Subtle door LED status light
-      eCtx.fillStyle = '#38bdf8';
-      eCtx.fillRect(dx + dw / 2 - 8, 154, 16, 10);
+      // Subtle door LED indicator
+      eCtx.fillStyle = '#229ec9';
+      eCtx.fillRect(dx + dw / 2 - 7, 154, 14, 8);
 
       // Two wide panoramic passenger windows per bay
       for (let wp = 0; wp < 2; wp++) {
@@ -436,54 +482,53 @@ export class TextureFactory {
         const ww = 62;
         const wh = 336;
 
-        // Rubber frame
-        aCtx.fillStyle = '#0b111b';
+        // Dark rubber frame
+        aCtx.fillStyle = '#070a0e';
         aCtx.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
-        hCtx.fillStyle = '#303030';
+        hCtx.fillStyle = '#262626';
         hCtx.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
-        rCtx.fillStyle = '#c8c8c8';
+        rCtx.fillStyle = '#c4c4c4';
         rCtx.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
 
-        // Dark polarized glass with subtle golden-hour reflection gradient
+        // Almost-black reflective glass (#0b0f14)
         const glassGrad = aCtx.createLinearGradient(wx, wy, wx + ww, wy + wh);
-        glassGrad.addColorStop(0.0, '#182b42');
-        glassGrad.addColorStop(0.35, '#0d1828');
-        glassGrad.addColorStop(0.7, '#1b283b');
-        glassGrad.addColorStop(1.0, '#2c2732');
+        glassGrad.addColorStop(0.0, '#101720');
+        glassGrad.addColorStop(0.45, '#0b0f14');
+        glassGrad.addColorStop(1.0, '#070a0e');
         aCtx.fillStyle = glassGrad;
         aCtx.fillRect(wx, wy, ww, wh);
 
-        // Diagonal specular highlight tint
-        aCtx.fillStyle = 'rgba(255, 228, 185, 0.14)';
+        // Very subtle cool sky diagonal sheen
+        aCtx.fillStyle = 'rgba(130, 175, 220, 0.09)';
         aCtx.beginPath();
         aCtx.moveTo(wx, wy);
-        aCtx.lineTo(wx + ww * 0.55, wy);
-        aCtx.lineTo(wx + ww * 0.12, wy + wh);
+        aCtx.lineTo(wx + ww * 0.48, wy);
+        aCtx.lineTo(wx + ww * 0.1, wy + wh);
         aCtx.lineTo(wx, wy + wh);
         aCtx.closePath();
         aCtx.fill();
 
-        // Low roughness for crisp HDR PMREM reflection on glass
-        rCtx.fillStyle = '#101010';
+        // Low roughness (0.08 -> 20) to reflect clean blue sky
+        rCtx.fillStyle = '#141414';
         rCtx.fillRect(wx, wy, ww, wh);
 
-        // Soft warm cabin interior lighting visible in select windows
+        // Controlled warm interior cabin light visible in select windows
         if ((i + wp) % 2 === 0) {
           const cabGrad = eCtx.createLinearGradient(wx, wy, wx, wy + wh);
-          cabGrad.addColorStop(0, '#ffd89a');
-          cabGrad.addColorStop(0.35, '#664820');
-          cabGrad.addColorStop(1, '#181108');
+          cabGrad.addColorStop(0, '#c99752');
+          cabGrad.addColorStop(0.35, '#473116');
+          cabGrad.addColorStop(1, '#120c06');
           eCtx.fillStyle = cabGrad;
-          eCtx.fillRect(wx + 4, wy + 8, ww - 8, wh - 24);
+          eCtx.fillRect(wx + 5, wy + 10, ww - 10, wh - 28);
         }
       }
     }
 
-    // Horizontal trim rivet rail along roof & belly
+    // Horizontal trim rivet rails along roof & lower skirt
     for (const ty of [78, 578, 956]) {
-      aCtx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+      aCtx.fillStyle = 'rgba(8, 10, 14, 0.78)';
       aCtx.fillRect(0, ty, w, 6);
-      hCtx.fillStyle = '#282828';
+      hCtx.fillStyle = '#202020';
       hCtx.fillRect(0, ty, w, 6);
     }
 
@@ -491,7 +536,7 @@ export class TextureFactory {
       map: this.registerTexture(albedoC, true, THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping),
       normalMap: this.createNormalMapFromHeight(
         heightC,
-        3.0,
+        3.2,
         THREE.ClampToEdgeWrapping,
         THREE.ClampToEdgeWrapping
       ),
@@ -512,8 +557,8 @@ export class TextureFactory {
   }
 
   /**
-   * Train aerodynamic front face PBR (1024x1024) with LED matrix, dark
-   * panoramic windshield, brushed stainless panels & lower vent grille.
+   * Dark gunmetal train front face PBR (1024x1024) with amber LED destination
+   * matrix, almost-black windshield (#0b0f14), and heavy vent louvers.
    */
   public getTrainFrontPbr(): PbrTextureSet {
     if (this.trainFront) return this.trainFront;
@@ -525,28 +570,28 @@ export class TextureFactory {
     const { canvas: emissiveC, ctx: eCtx } = createCanvas(size, size);
 
     const grad = aCtx.createLinearGradient(0, 0, 0, size);
-    grad.addColorStop(0, '#cfd9e5');
-    grad.addColorStop(0.5, '#99a8b9');
-    grad.addColorStop(1, '#4c5868');
+    grad.addColorStop(0, '#444c57');
+    grad.addColorStop(0.5, '#353c46');
+    grad.addColorStop(1, '#242930');
     aCtx.fillStyle = grad;
     aCtx.fillRect(0, 0, size, size);
 
     hCtx.fillStyle = '#848484';
     hCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = '#404040';
+    rCtx.fillStyle = '#525252';
     rCtx.fillRect(0, 0, size, size);
     eCtx.fillStyle = '#000000';
     eCtx.fillRect(0, 0, size, size);
 
     // Top LED destination board housing
-    aCtx.fillStyle = '#090e16';
+    aCtx.fillStyle = '#070a0f';
     aCtx.fillRect(152, 84, 720, 118);
-    hCtx.fillStyle = '#383838';
+    hCtx.fillStyle = '#323232';
     hCtx.fillRect(152, 84, 720, 118);
     rCtx.fillStyle = '#181818';
     rCtx.fillRect(152, 84, 720, 118);
 
-    // Bright amber LED matrix text (triggers subtle bloom via emissiveMap)
+    // Crisp amber LED matrix text (controlled bloom above threshold 1.45)
     const drawLedText = (ctx: CanvasRenderingContext2D, color: string) => {
       ctx.fillStyle = color;
       ctx.font = '900 66px monospace';
@@ -554,56 +599,56 @@ export class TextureFactory {
       ctx.textBaseline = 'middle';
       ctx.fillText('METRO 2026', 512, 145);
     };
-    drawLedText(aCtx, '#ffcf56');
-    drawLedText(eCtx, '#ffbe2e');
+    drawLedText(aCtx, '#f5ba3b');
+    drawLedText(eCtx, '#f0a922');
 
-    // Deep panoramic dark windshield recess
-    aCtx.fillStyle = '#0a121f';
+    // Deep almost-black panoramic windshield (#0b0f14, roughness 0.08)
+    aCtx.fillStyle = '#0b0f14';
     aCtx.fillRect(96, 238, 832, 344);
-    hCtx.fillStyle = '#303030';
+    hCtx.fillStyle = '#2c2c2c';
     hCtx.fillRect(96, 238, 832, 344);
-    rCtx.fillStyle = '#0c0c0c'; // ultra-reflective glass
+    rCtx.fillStyle = '#141414';
     rCtx.fillRect(96, 238, 832, 344);
 
-    // Center windshield mullion & subtle reflection sheen
+    // Subtle sky reflection sheen & center mullion
     const wGrad = aCtx.createLinearGradient(110, 250, 910, 560);
-    wGrad.addColorStop(0, 'rgba(255, 224, 178, 0.22)');
-    wGrad.addColorStop(0.45, 'rgba(56, 189, 248, 0.08)');
-    wGrad.addColorStop(1, 'rgba(15, 23, 42, 0.25)');
+    wGrad.addColorStop(0, 'rgba(130, 178, 224, 0.14)');
+    wGrad.addColorStop(0.5, 'rgba(30, 50, 74, 0.08)');
+    wGrad.addColorStop(1, 'rgba(8, 12, 18, 0.25)');
     aCtx.fillStyle = wGrad;
     aCtx.fillRect(112, 254, 800, 312);
 
-    aCtx.fillStyle = '#111827';
+    aCtx.fillStyle = '#141820';
     aCtx.fillRect(504, 248, 16, 326);
     hCtx.fillStyle = '#b4b4b4';
     hCtx.fillRect(504, 248, 16, 326);
 
-    // Livery stripe across nose
-    aCtx.fillStyle = '#0ea5e9';
+    // Deep industrial transit stripe across nose
+    aCtx.fillStyle = '#1a4c70';
     aCtx.fillRect(0, 620, size, 66);
-    aCtx.fillStyle = '#f59e0b';
-    aCtx.fillRect(0, 690, size, 26);
+    aCtx.fillStyle = '#b56c12';
+    aCtx.fillRect(0, 690, size, 24);
 
     // Headlight recess housings
     for (const hx of [210, 814]) {
-      aCtx.fillStyle = '#141c28';
+      aCtx.fillStyle = '#0f141c';
       aCtx.fillRect(hx - 82, 744, 164, 84);
-      hCtx.fillStyle = '#303030';
+      hCtx.fillStyle = '#2a2a2a';
       hCtx.fillRect(hx - 82, 744, 164, 84);
     }
 
     // Lower bumper vent louvers
-    aCtx.fillStyle = '#1d2633';
+    aCtx.fillStyle = '#161b22';
     aCtx.fillRect(190, 856, 644, 118);
-    hCtx.fillStyle = '#363636';
+    hCtx.fillStyle = '#323232';
     hCtx.fillRect(190, 856, 644, 118);
-    rCtx.fillStyle = '#b8b8b8';
+    rCtx.fillStyle = '#b0b0b0';
     rCtx.fillRect(190, 856, 644, 118);
 
     for (let x = 218; x < 808; x += 36) {
-      aCtx.fillStyle = '#0b1018';
+      aCtx.fillStyle = '#080b10';
       aCtx.fillRect(x, 876, 18, 78);
-      hCtx.fillStyle = '#121212';
+      hCtx.fillStyle = '#101010';
       hCtx.fillRect(x, 876, 18, 78);
     }
 
@@ -611,7 +656,7 @@ export class TextureFactory {
       map: this.registerTexture(albedoC, true, THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping),
       normalMap: this.createNormalMapFromHeight(
         heightC,
-        2.8,
+        3.0,
         THREE.ClampToEdgeWrapping,
         THREE.ClampToEdgeWrapping
       ),
@@ -632,7 +677,8 @@ export class TextureFactory {
   }
 
   /**
-   * Corrugated brushed aluminum train roof PBR (1024x1024).
+   * Dark gunmetal corrugated train roof PBR (1024x1024) with fine ribs,
+   * dark urban grime streaks, and matte non-slip center walkway.
    */
   public getTrainRoofPbr(): PbrTextureSet {
     if (this.trainRoof) return this.trainRoof;
@@ -641,46 +687,72 @@ export class TextureFactory {
     const { canvas: albedoC, ctx: aCtx } = createCanvas(size, size);
     const { canvas: heightC, ctx: hCtx } = createCanvas(size, size);
     const { canvas: roughC, ctx: rCtx } = createCanvas(size, size);
+    const rand = makeRng(44197);
 
-    aCtx.fillStyle = '#8b96a3';
+    // Dark gunmetal base (#353c45)
+    aCtx.fillStyle = '#353c45';
     aCtx.fillRect(0, 0, size, size);
     hCtx.fillStyle = '#808080';
     hCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = '#5c5c5c';
+    rCtx.fillStyle = '#626262';
     rCtx.fillRect(0, 0, size, size);
 
-    // Lengthwise metallic corrugations
-    for (let x = 0; x < size; x += 32) {
-      aCtx.fillStyle = 'rgba(255,255,255,0.16)';
-      aCtx.fillRect(x, 0, 12, size);
-      aCtx.fillStyle = 'rgba(20,28,38,0.22)';
-      aCtx.fillRect(x + 14, 0, 12, size);
+    // Fine lengthwise gunmetal steel corrugations
+    for (let x = 0; x < size; x += 24) {
+      aCtx.fillStyle = 'rgba(116, 128, 144, 0.22)';
+      aCtx.fillRect(x, 0, 9, size);
+      aCtx.fillStyle = 'rgba(10, 13, 18, 0.44)';
+      aCtx.fillRect(x + 10, 0, 10, size);
 
-      hCtx.fillStyle = '#d8d8d8';
-      hCtx.fillRect(x, 0, 14, size);
-      hCtx.fillStyle = '#383838';
-      hCtx.fillRect(x + 14, 0, 14, size);
+      hCtx.fillStyle = '#d4d4d4';
+      hCtx.fillRect(x, 0, 10, size);
+      hCtx.fillStyle = '#323232';
+      hCtx.fillRect(x + 10, 0, 10, size);
     }
 
-    // Center non-slip runner walkway mat
-    aCtx.fillStyle = '#4b5563';
+    // Dark urban soot & grime streaks running lengthwise
+    for (let i = 0; i < 140; i++) {
+      const gx = rand() * size;
+      const gw = 6 + rand() * 28;
+      aCtx.fillStyle = `rgba(12, 14, 18, ${0.08 + rand() * 0.16})`;
+      aCtx.fillRect(gx, 0, gw, size);
+      rCtx.fillStyle = `rgba(148, 148, 148, ${0.12 + rand() * 0.18})`;
+      rCtx.fillRect(gx, 0, gw, size);
+    }
+
+    // Matte dark charcoal non-slip center runner walkway
+    aCtx.fillStyle = '#22272f';
     aCtx.fillRect(360, 0, 304, size);
     rCtx.fillStyle = '#d8d8d8';
     rCtx.fillRect(360, 0, 304, size);
 
-    // Transverse panel seams
+    // Subtle tread stippling on walkway
+    for (let i = 0; i < 4200; i++) {
+      const x = 364 + ((rand() * 296) | 0);
+      const y = (rand() * size) | 0;
+      aCtx.fillStyle = rand() > 0.5 ? 'rgba(72,80,92,0.22)' : 'rgba(8,10,14,0.28)';
+      aCtx.fillRect(x, y, 2, 2);
+      hCtx.fillStyle = rand() > 0.5 ? '#a8a8a8' : '#585858';
+      hCtx.fillRect(x, y, 2, 2);
+    }
+
+    // Transverse riveted panel seams with grime pooling
     for (let y = 0; y < size; y += 256) {
-      aCtx.fillStyle = 'rgba(15,23,42,0.45)';
-      aCtx.fillRect(0, y, size, 6);
-      hCtx.fillStyle = '#1f1f1f';
-      hCtx.fillRect(0, y, size, 6);
+      aCtx.fillStyle = 'rgba(8, 10, 14, 0.78)';
+      aCtx.fillRect(0, y, size, 7);
+      aCtx.fillStyle = 'rgba(14, 16, 20, 0.32)';
+      aCtx.fillRect(0, y + 7, size, 16);
+      hCtx.fillStyle = '#181818';
+      hCtx.fillRect(0, y, size, 7);
+      rCtx.fillStyle = '#c8c8c8';
+      rCtx.fillRect(0, y, size, 16);
     }
 
     this.trainRoof = {
       map: this.registerTexture(albedoC, true, THREE.RepeatWrapping, THREE.RepeatWrapping, 1, 3),
       normalMap: this.createNormalMapFromHeight(
         heightC,
-        3.2,
+        3.4,
         THREE.RepeatWrapping,
         THREE.RepeatWrapping,
         1,
@@ -699,8 +771,99 @@ export class TextureFactory {
   }
 
   /**
-   * c) Curtain-wall glass tower PBR (1024x1024): metallic mullions, differentiated
-   *    sky/sun reflections, subtle interior floor depth.
+   * Dark rooftop HVAC housing PBR (512x512) with recessed ventilation louvers,
+   * maintenance panel seams, and industrial fasteners.
+   */
+  public getHvacGrillePbr(): PbrTextureSet {
+    if (this.hvacGrille) return this.hvacGrille;
+
+    const size = 512;
+    const { canvas: albedoC, ctx: aCtx } = createCanvas(size, size);
+    const { canvas: heightC, ctx: hCtx } = createCanvas(size, size);
+    const { canvas: roughC, ctx: rCtx } = createCanvas(size, size);
+
+    // Dark gunmetal casing
+    aCtx.fillStyle = '#2b313a';
+    aCtx.fillRect(0, 0, size, size);
+    hCtx.fillStyle = '#909090';
+    hCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = '#6e6e6e';
+    rCtx.fillRect(0, 0, size, size);
+
+    // Outer frame bevel
+    aCtx.strokeStyle = '#3d4550';
+    aCtx.lineWidth = 18;
+    aCtx.strokeRect(10, 10, size - 20, size - 20);
+    hCtx.strokeStyle = '#d8d8d8';
+    hCtx.lineWidth = 18;
+    hCtx.strokeRect(10, 10, size - 20, size - 20);
+
+    // Twin recessed rectangular ventilation louver bays
+    for (const bayY of [38, 272]) {
+      const bayX = 44;
+      const bayW = size - 88;
+      const bayH = 200;
+
+      aCtx.fillStyle = '#0c0f14';
+      aCtx.fillRect(bayX, bayY, bayW, bayH);
+      hCtx.fillStyle = '#161616';
+      hCtx.fillRect(bayX, bayY, bayW, bayH);
+      rCtx.fillStyle = '#b4b4b4';
+      rCtx.fillRect(bayX, bayY, bayW, bayH);
+
+      // Slatted metal louver blades
+      for (let ly = bayY + 10; ly < bayY + bayH - 8; ly += 16) {
+        aCtx.fillStyle = '#323944';
+        aCtx.fillRect(bayX + 6, ly, bayW - 12, 7);
+        aCtx.fillStyle = '#090c10';
+        aCtx.fillRect(bayX + 6, ly + 7, bayW - 12, 6);
+
+        hCtx.fillStyle = '#c8c8c8';
+        hCtx.fillRect(bayX + 6, ly, bayW - 12, 7);
+        hCtx.fillStyle = '#181818';
+        hCtx.fillRect(bayX + 6, ly + 7, bayW - 12, 6);
+
+        rCtx.fillStyle = '#5a5a5a';
+        rCtx.fillRect(bayX + 6, ly, bayW - 12, 7);
+      }
+
+      // Vertical reinforcement ribs across louver bay
+      for (const rx of [bayX + bayW * 0.33, bayX + bayW * 0.66]) {
+        aCtx.fillStyle = '#252b34';
+        aCtx.fillRect(rx - 5, bayY, 10, bayH);
+        hCtx.fillStyle = '#dadada';
+        hCtx.fillRect(rx - 5, bayY, 10, bayH);
+      }
+    }
+
+    // Center access seam & bolts
+    aCtx.fillStyle = '#12161c';
+    aCtx.fillRect(24, 252, size - 48, 8);
+    hCtx.fillStyle = '#202020';
+    hCtx.fillRect(24, 252, size - 48, 8);
+
+    this.hvacGrille = {
+      map: this.registerTexture(albedoC, true, THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping),
+      normalMap: this.createNormalMapFromHeight(
+        heightC,
+        3.4,
+        THREE.ClampToEdgeWrapping,
+        THREE.ClampToEdgeWrapping
+      ),
+      roughnessMap: this.registerTexture(
+        roughC,
+        false,
+        THREE.ClampToEdgeWrapping,
+        THREE.ClampToEdgeWrapping
+      )
+    };
+    return this.hvacGrille;
+  }
+
+  /**
+   * c) Dark curtain-wall glass tower PBR (1024x1024): graphite/bronze frames
+   *    (#1e232a / #3a322c), differentiated dark reflective glass panes, and warm
+   *    illuminated street-level commercial storefronts (#ffcf87) along the bottom band.
    */
   public getGlassTowerPbr(variant: number): PbrTextureSet {
     const key = ((variant % 3) + 3) % 3;
@@ -709,28 +872,28 @@ export class TextureFactory {
 
     const palettes = [
       {
-        glassTop: '#5b8ab5',
-        glassMid: '#375d85',
-        glassBot: '#293e5c',
-        mullion: '#9ba8b8',
-        spandrel: '#2b394c',
-        warmTint: 'rgba(255, 206, 145, 0.24)'
+        glassTop: '#243447',
+        glassMid: '#182433',
+        glassBot: '#101822',
+        mullion: '#1e232a',
+        spandrel: '#1a2028',
+        sheenTint: 'rgba(110, 158, 206, 0.16)'
       },
       {
-        glassTop: '#6b94a6',
-        glassMid: '#466c7c',
-        glassBot: '#2f4552',
-        mullion: '#b4a99a',
-        spandrel: '#363b42',
-        warmTint: 'rgba(255, 214, 158, 0.28)'
+        glassTop: '#2f2c29',
+        glassMid: '#211e1c',
+        glassBot: '#151312',
+        mullion: '#3a322c',
+        spandrel: '#25211e',
+        sheenTint: 'rgba(190, 152, 112, 0.14)'
       },
       {
-        glassTop: '#7ea2c4',
-        glassMid: '#4c6d92',
-        glassBot: '#30435c',
-        mullion: '#cbd5e1',
-        spandrel: '#3a4659',
-        warmTint: 'rgba(255, 224, 175, 0.22)'
+        glassTop: '#27303c',
+        glassMid: '#1a212b',
+        glassBot: '#11161e',
+        mullion: '#222831',
+        spandrel: '#1d222a',
+        sheenTint: 'rgba(128, 168, 210, 0.14)'
       }
     ] as const;
 
@@ -746,34 +909,35 @@ export class TextureFactory {
     aCtx.fillRect(0, 0, size, size);
     hCtx.fillStyle = '#909090';
     hCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = '#6e6e6e';
+    rCtx.fillStyle = '#787878';
     rCtx.fillRect(0, 0, size, size);
     eCtx.fillStyle = '#000000';
     eCtx.fillRect(0, 0, size, size);
 
+    const storefrontTop = 892;
     const cols = 8;
-    const rows = 12;
+    const rows = 16;
     const cellW = size / cols;
-    const cellH = size / rows;
+    const cellH = storefrontTop / rows;
 
     for (let r = 0; r < rows; r++) {
       const y0 = r * cellH;
-      // Spandrel floor slab band
+      // Dark architectural spandrel slab band
       aCtx.fillStyle = p.spandrel;
-      aCtx.fillRect(0, y0, size, 22);
-      hCtx.fillStyle = '#b8b8b8';
-      hCtx.fillRect(0, y0, size, 22);
-      rCtx.fillStyle = '#888888';
-      rCtx.fillRect(0, y0, size, 22);
+      aCtx.fillRect(0, y0, size, 14);
+      hCtx.fillStyle = '#bcbcbc';
+      hCtx.fillRect(0, y0, size, 14);
+      rCtx.fillStyle = '#848484';
+      rCtx.fillRect(0, y0, size, 14);
 
       for (let c = 0; c < cols; c++) {
         const x0 = c * cellW;
-        const px = x0 + 7;
-        const py = y0 + 22;
-        const pw = cellW - 14;
-        const ph = cellH - 28;
+        const px = x0 + 6;
+        const py = y0 + 14;
+        const pw = cellW - 12;
+        const ph = cellH - 18;
 
-        // Per-pane subtle architectural glass variation
+        // Per-pane dark reflective architectural glass
         const gGrad = aCtx.createLinearGradient(px, py, px + pw, py + ph);
         gGrad.addColorStop(0, p.glassTop);
         gGrad.addColorStop(0.55, p.glassMid);
@@ -781,79 +945,131 @@ export class TextureFactory {
         aCtx.fillStyle = gGrad;
         aCtx.fillRect(px, py, pw, ph);
 
-        // Subtle interior ceiling & blinds depth visible behind glass
+        // Interior depth & blinds behind dark glass
         const interiorRoll = rand();
-        if (interiorRoll > 0.45) {
-          aCtx.fillStyle = 'rgba(12, 18, 28, 0.28)';
-          const blindH = ph * (0.2 + rand() * 0.45);
+        if (interiorRoll > 0.42) {
+          aCtx.fillStyle = 'rgba(6, 9, 14, 0.38)';
+          const blindH = ph * (0.22 + rand() * 0.45);
           aCtx.fillRect(px, py, pw, blindH);
         }
-        if (interiorRoll > 0.72) {
-          // Faint office ceiling light strip
-          aCtx.fillStyle = 'rgba(255, 236, 198, 0.32)';
-          aCtx.fillRect(px + 10, py + 8, pw - 20, 6);
-          eCtx.fillStyle = 'rgba(255, 226, 174, 0.42)';
-          eCtx.fillRect(px + 10, py + 8, pw - 20, 7);
+        if (interiorRoll > 0.78) {
+          // Subtle warm office light strip visible in select rooms
+          aCtx.fillStyle = 'rgba(255, 207, 135, 0.34)';
+          aCtx.fillRect(px + 10, py + 7, pw - 20, 5);
+          eCtx.fillStyle = 'rgba(255, 207, 135, 0.42)';
+          eCtx.fillRect(px + 10, py + 7, pw - 20, 6);
         }
 
-        // Golden hour sun reflection diagonal sheen across alternating panes
-        if (rand() > 0.35) {
-          aCtx.fillStyle = p.warmTint;
+        // Differentiated sky reflection diagonal sheen across alternating panes
+        if (rand() > 0.4) {
+          aCtx.fillStyle = p.sheenTint;
           aCtx.beginPath();
           aCtx.moveTo(px, py);
-          aCtx.lineTo(px + pw, py);
-          aCtx.lineTo(px + pw * 0.35, py + ph);
+          aCtx.lineTo(px + pw * 0.85, py);
+          aCtx.lineTo(px + pw * 0.25, py + ph);
           aCtx.lineTo(px, py + ph);
           aCtx.closePath();
           aCtx.fill();
         }
 
-        // Recessed glass pane height + mirror-low roughness
-        hCtx.fillStyle = '#484848';
+        // Recessed glass height + differentiated low roughness (0.06 to 0.16)
+        hCtx.fillStyle = '#444444';
         hCtx.fillRect(px, py, pw, ph);
 
-        const paneRough = 12 + ((rand() * 20) | 0); // ~0.05 to 0.12
+        const paneRough = 15 + ((rand() * 26) | 0);
         rCtx.fillStyle = `rgb(${paneRough},${paneRough},${paneRough})`;
         rCtx.fillRect(px, py, pw, ph);
       }
     }
 
-    // Proud anodized vertical aluminum mullions
+    // Proud dark anodized vertical mullions
     for (let c = 0; c <= cols; c++) {
-      const mx = Math.min(size - 10, c * cellW - 5);
+      const mx = Math.min(size - 9, c * cellW - 4);
       aCtx.fillStyle = p.mullion;
-      aCtx.fillRect(Math.max(0, mx), 0, 10, size);
-      hCtx.fillStyle = '#ebebeb';
-      hCtx.fillRect(Math.max(0, mx), 0, 10, size);
-      rCtx.fillStyle = '#565656';
-      rCtx.fillRect(Math.max(0, mx), 0, 10, size);
+      aCtx.fillRect(Math.max(0, mx), 0, 9, storefrontTop);
+      hCtx.fillStyle = '#e8e8e8';
+      hCtx.fillRect(Math.max(0, mx), 0, 9, storefrontTop);
+      rCtx.fillStyle = '#686868';
+      rCtx.fillRect(Math.max(0, mx), 0, 9, storefrontTop);
+    }
+
+    // Street-level commercial storefront band (warm illuminated #ffcf87 vitrinas)
+    aCtx.fillStyle = '#181c22';
+    aCtx.fillRect(0, storefrontTop, size, size - storefrontTop);
+    hCtx.fillStyle = '#b4b4b4';
+    hCtx.fillRect(0, storefrontTop, size, size - storefrontTop);
+    rCtx.fillStyle = '#5c5c5c';
+    rCtx.fillRect(0, storefrontTop, size, size - storefrontTop);
+
+    // Dark canopy fascia beam separating upper tower from retail frontage
+    aCtx.fillStyle = '#101318';
+    aCtx.fillRect(0, storefrontTop, size, 16);
+    hCtx.fillStyle = '#f0f0f0';
+    hCtx.fillRect(0, storefrontTop, size, 16);
+
+    const shopCols = 4;
+    const shopW = size / shopCols;
+    for (let s = 0; s < shopCols; s++) {
+      const sx = s * shopW + 18;
+      const sy = storefrontTop + 22;
+      const sw = shopW - 36;
+      const sh = size - sy - 14;
+
+      // Warm illuminated storefront window (#ffcf87)
+      const shopGrad = aCtx.createLinearGradient(sx, sy, sx, sy + sh);
+      shopGrad.addColorStop(0.0, '#ffcf87');
+      shopGrad.addColorStop(0.55, '#d99e4e');
+      shopGrad.addColorStop(1.0, '#6e4a20');
+      aCtx.fillStyle = shopGrad;
+      aCtx.fillRect(sx, sy, sw, sh);
+
+      const emGrad = eCtx.createLinearGradient(sx, sy, sx, sy + sh);
+      emGrad.addColorStop(0.0, '#ffcf87');
+      emGrad.addColorStop(0.65, '#c98e3e');
+      emGrad.addColorStop(1.0, '#5a3a14');
+      eCtx.fillStyle = emGrad;
+      eCtx.fillRect(sx, sy, sw, sh);
+
+      // Subtle interior display silhouettes & vertical glass mullions
+      aCtx.fillStyle = '#1a1e24';
+      eCtx.fillStyle = '#000000';
+      aCtx.fillRect(sx + sw * 0.48, sy, 6, sh);
+      eCtx.fillRect(sx + sw * 0.48, sy, 6, sh);
+
+      aCtx.fillStyle = 'rgba(20, 16, 12, 0.35)';
+      aCtx.fillRect(sx + 14, sy + sh * 0.62, sw * 0.28, sh * 0.38);
+
+      hCtx.fillStyle = '#383838';
+      hCtx.fillRect(sx, sy, sw, sh);
+      rCtx.fillStyle = '#141414';
+      rCtx.fillRect(sx, sy, sw, sh);
     }
 
     const set: PbrTextureSet = {
-      map: this.registerTexture(albedoC, true, THREE.RepeatWrapping, THREE.RepeatWrapping, 1, 2),
+      map: this.registerTexture(albedoC, true, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, 1, 1),
       normalMap: this.createNormalMapFromHeight(
         heightC,
         3.2,
         THREE.RepeatWrapping,
-        THREE.RepeatWrapping,
+        THREE.ClampToEdgeWrapping,
         1,
-        2
+        1
       ),
       roughnessMap: this.registerTexture(
         roughC,
         false,
         THREE.RepeatWrapping,
-        THREE.RepeatWrapping,
+        THREE.ClampToEdgeWrapping,
         1,
-        2
+        1
       ),
       emissiveMap: this.registerTexture(
         emissiveC,
         true,
         THREE.RepeatWrapping,
-        THREE.RepeatWrapping,
+        THREE.ClampToEdgeWrapping,
         1,
-        2
+        1
       )
     };
     this.glassTowers.set(key, set);
@@ -861,8 +1077,8 @@ export class TextureFactory {
   }
 
   /**
-   * d) Classic warm concrete / brick building facade (1024x1024) with recessed
-   *    windows, stone sills, mortar grain, and horizontal cornices.
+   * d) Dark architectural brick/brownstone & weathered graphite-bronze stone facade
+   *    (1024x1024) with recessed dark windows and warm street-level commercial vitrinas (#ffcf87).
    */
   public getClassicBuildingPbr(variant: number): PbrTextureSet {
     const key = ((variant % 2) + 2) % 2;
@@ -874,142 +1090,209 @@ export class TextureFactory {
     const { canvas: albedoC, ctx: aCtx } = createCanvas(size, size);
     const { canvas: heightC, ctx: hCtx } = createCanvas(size, size);
     const { canvas: roughC, ctx: rCtx } = createCanvas(size, size);
+    const { canvas: emissiveC, ctx: eCtx } = createCanvas(size, size);
     const rand = makeRng(3319 + key * 491);
 
-    // Wall base color
-    aCtx.fillStyle = isBrick ? '#9e5d47' : '#c6bcb0';
+    // Dark brownstone-brick (#4c3229) or dark weathered graphite-bronze stone (#423e3a)
+    aCtx.fillStyle = isBrick ? '#4c3229' : '#423e3a';
     aCtx.fillRect(0, 0, size, size);
     hCtx.fillStyle = '#9e9e9e';
     hCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = isBrick ? '#dedede' : '#cfcfcf';
+    rCtx.fillStyle = isBrick ? '#d4d4d4' : '#c6c6c6';
     rCtx.fillRect(0, 0, size, size);
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, size, size);
+
+    const storefrontTop = 888;
 
     if (isBrick) {
-      // Running-bond brick courses
-      const brickH = 16;
-      const brickW = 48;
-      for (let y = 0; y < size; y += brickH) {
+      // Dark urban brownstone / soot-aged brick courses
+      const brickH = 14;
+      const brickW = 44;
+      for (let y = 0; y < storefrontTop; y += brickH) {
         const offset = ((y / brickH) % 2) * (brickW / 2);
         for (let x = -brickW; x < size + brickW; x += brickW) {
-          const v = (rand() - 0.5) * 26;
-          const r = Math.min(255, Math.max(0, 158 + v));
-          const g = Math.min(255, Math.max(0, 92 + v * 0.65));
-          const b = Math.min(255, Math.max(0, 70 + v * 0.5));
+          const v = (rand() - 0.5) * 20;
+          const r = Math.min(255, Math.max(0, 78 + v));
+          const g = Math.min(255, Math.max(0, 50 + v * 0.65));
+          const b = Math.min(255, Math.max(0, 41 + v * 0.5));
           aCtx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
           aCtx.fillRect(x + offset + 2, y + 2, brickW - 3, brickH - 3);
 
-          const hv = 152 + ((rand() * 34) | 0);
+          const hv = 148 + ((rand() * 34) | 0);
           hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
           hCtx.fillRect(x + offset + 2, y + 2, brickW - 3, brickH - 3);
         }
-        // Mortar horizontal line
-        aCtx.fillStyle = 'rgba(218, 206, 192, 0.35)';
+        // Dark weathered mortar line
+        aCtx.fillStyle = 'rgba(26, 22, 20, 0.58)';
         aCtx.fillRect(0, y, size, 2);
-        hCtx.fillStyle = '#565656';
+        hCtx.fillStyle = '#505050';
         hCtx.fillRect(0, y, size, 2);
       }
     } else {
-      // Warm architectural precast limestone/concrete panels
+      // Dark warm stone / bronze-granite architectural panels
       for (let i = 0; i < 9000; i++) {
         const x = (rand() * size) | 0;
-        const y = (rand() * size) | 0;
-        aCtx.fillStyle = rand() > 0.5 ? 'rgba(255,250,240,0.12)' : 'rgba(60,52,44,0.12)';
+        const y = (rand() * storefrontTop) | 0;
+        aCtx.fillStyle = rand() > 0.5 ? 'rgba(110,100,88,0.14)' : 'rgba(18,16,14,0.22)';
         aCtx.fillRect(x, y, 3, 3);
       }
-      for (let y = 0; y < size; y += 64) {
-        aCtx.fillStyle = 'rgba(72, 64, 56, 0.28)';
+      for (let y = 0; y < storefrontTop; y += 56) {
+        aCtx.fillStyle = 'rgba(16, 14, 12, 0.55)';
         aCtx.fillRect(0, y, size, 3);
-        hCtx.fillStyle = '#5a5a5a';
+        hCtx.fillStyle = '#4e4e4e';
         hCtx.fillRect(0, y, size, 3);
       }
       for (let x = 0; x < size; x += 128) {
-        aCtx.fillStyle = 'rgba(72, 64, 56, 0.22)';
-        aCtx.fillRect(x, 0, 3, size);
-        hCtx.fillStyle = '#606060';
-        hCtx.fillRect(x, 0, 3, size);
+        aCtx.fillStyle = 'rgba(16, 14, 12, 0.42)';
+        aCtx.fillRect(x, 0, 3, storefrontTop);
+        hCtx.fillStyle = '#565656';
+        hCtx.fillRect(x, 0, 3, storefrontTop);
       }
     }
 
-    // Recessed windows + protruding stone sills & cornices
+    // Recessed windows + dark architectural sills & bronze/graphite cornices
     const cols = 6;
-    const rows = 8;
+    const rows = 11;
     const cellW = size / cols;
-    const cellH = size / rows;
+    const cellH = storefrontTop / rows;
 
     for (let r = 0; r < rows; r++) {
       const y0 = r * cellH;
 
-      // Stone cornice ledge every 2 floors
+      // Dark carved cornice ledge every 2 floors
       if (r % 2 === 0) {
-        aCtx.fillStyle = isBrick ? '#d6ccbf' : '#dfd7cc';
-        aCtx.fillRect(0, y0, size, 16);
-        aCtx.fillStyle = 'rgba(24, 20, 16, 0.28)';
-        aCtx.fillRect(0, y0 + 16, size, 8);
+        aCtx.fillStyle = isBrick ? '#3a322c' : '#2d2b29';
+        aCtx.fillRect(0, y0, size, 12);
+        aCtx.fillStyle = 'rgba(10, 10, 12, 0.55)';
+        aCtx.fillRect(0, y0 + 12, size, 7);
 
-        hCtx.fillStyle = '#f2f2f2';
-        hCtx.fillRect(0, y0, size, 16);
-        hCtx.fillStyle = '#404040';
-        hCtx.fillRect(0, y0 + 16, size, 6);
+        hCtx.fillStyle = '#ececec';
+        hCtx.fillRect(0, y0, size, 12);
+        hCtx.fillStyle = '#383838';
+        hCtx.fillRect(0, y0 + 12, size, 6);
       }
 
       for (let c = 0; c < cols; c++) {
-        const wx = c * cellW + 30;
-        const wy = y0 + 28;
-        const ww = cellW - 60;
-        const wh = cellH - 48;
+        const wx = c * cellW + 26;
+        const wy = y0 + 18;
+        const ww = cellW - 52;
+        const wh = cellH - 30;
 
-        // Deep stone window reveal
-        aCtx.fillStyle = '#2d2825';
-        aCtx.fillRect(wx - 6, wy - 6, ww + 12, wh + 12);
-        hCtx.fillStyle = '#1c1c1c';
+        // Deep dark frame reveal (#1e232a / #3a322c)
+        aCtx.fillStyle = isBrick ? '#26201c' : '#1e232a';
+        aCtx.fillRect(wx - 5, wy - 5, ww + 10, wh + 10);
+        hCtx.fillStyle = '#181818';
         hCtx.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
 
-        // Daytime reflective interior glass
+        // Dark reflective window glass
         const winGrad = aCtx.createLinearGradient(wx, wy, wx + ww, wy + wh);
-        winGrad.addColorStop(0, '#3a5470');
-        winGrad.addColorStop(0.45, '#1d2d40');
-        winGrad.addColorStop(1, '#141d29');
+        winGrad.addColorStop(0, '#1d2b3b');
+        winGrad.addColorStop(0.45, '#101822');
+        winGrad.addColorStop(1, '#090d12');
         aCtx.fillStyle = winGrad;
         aCtx.fillRect(wx, wy, ww, wh);
 
-        // Subtle warm sky reflection
-        aCtx.fillStyle = 'rgba(255, 220, 172, 0.18)';
-        aCtx.fillRect(wx, wy, ww * 0.45, wh * 0.65);
+        // Occasional warm interior apartment lamp glow
+        if (rand() > 0.78) {
+          aCtx.fillStyle = 'rgba(255, 207, 135, 0.34)';
+          aCtx.fillRect(wx + 6, wy + wh * 0.35, ww - 12, wh * 0.55);
+          eCtx.fillStyle = 'rgba(255, 207, 135, 0.45)';
+          eCtx.fillRect(wx + 6, wy + wh * 0.35, ww - 12, wh * 0.55);
+        }
 
-        // Window mullion cross
-        aCtx.fillStyle = '#cbd5e1';
-        aCtx.fillRect(wx + ww / 2 - 3, wy, 6, wh);
-        aCtx.fillRect(wx, wy + wh * 0.48, ww, 5);
+        // Dark metal mullion cross
+        aCtx.fillStyle = '#242932';
+        aCtx.fillRect(wx + ww / 2 - 2, wy, 4, wh);
+        aCtx.fillRect(wx, wy + wh * 0.48, ww, 4);
 
-        // Glossy glass roughness
-        rCtx.fillStyle = '#181818';
+        // Low glass roughness for controlled sky reflections
+        rCtx.fillStyle = '#161616';
         rCtx.fillRect(wx, wy, ww, wh);
 
-        // Protruding limestone window sill
-        aCtx.fillStyle = isBrick ? '#dfd5c8' : '#e5ddd2';
-        aCtx.fillRect(wx - 12, wy + wh + 2, ww + 24, 12);
-        hCtx.fillStyle = '#f5f5f5';
-        hCtx.fillRect(wx - 12, wy + wh + 2, ww + 24, 12);
+        // Dark weathered stone sill
+        aCtx.fillStyle = isBrick ? '#3d3530' : '#353230';
+        aCtx.fillRect(wx - 10, wy + wh + 2, ww + 20, 8);
+        hCtx.fillStyle = '#ebebeb';
+        hCtx.fillRect(wx - 10, wy + wh + 2, ww + 20, 8);
       }
     }
 
+    // Street-level commercial vitrinas (#ffcf87) framed in dark cast-iron/bronze
+    aCtx.fillStyle = isBrick ? '#261f1c' : '#1e232a';
+    aCtx.fillRect(0, storefrontTop, size, size - storefrontTop);
+    hCtx.fillStyle = '#b4b4b4';
+    hCtx.fillRect(0, storefrontTop, size, size - storefrontTop);
+    rCtx.fillStyle = '#606060';
+    rCtx.fillRect(0, storefrontTop, size, size - storefrontTop);
+
+    // Cornice above ground-floor shops
+    aCtx.fillStyle = '#161412';
+    aCtx.fillRect(0, storefrontTop, size, 14);
+    hCtx.fillStyle = '#f2f2f2';
+    hCtx.fillRect(0, storefrontTop, size, 14);
+
+    const shopCols = 4;
+    const shopW = size / shopCols;
+    for (let s = 0; s < shopCols; s++) {
+      const sx = s * shopW + 20;
+      const sy = storefrontTop + 22;
+      const sw = shopW - 40;
+      const sh = size - sy - 14;
+
+      const shopGrad = aCtx.createLinearGradient(sx, sy, sx, sy + sh);
+      shopGrad.addColorStop(0.0, '#ffcf87');
+      shopGrad.addColorStop(0.58, '#d49546');
+      shopGrad.addColorStop(1.0, '#5e3c16');
+      aCtx.fillStyle = shopGrad;
+      aCtx.fillRect(sx, sy, sw, sh);
+
+      const emGrad = eCtx.createLinearGradient(sx, sy, sx, sy + sh);
+      emGrad.addColorStop(0.0, '#ffcf87');
+      emGrad.addColorStop(0.62, '#c8883a');
+      emGrad.addColorStop(1.0, '#4f3210');
+      eCtx.fillStyle = emGrad;
+      eCtx.fillRect(sx, sy, sw, sh);
+
+      // Dark cast-iron window frame dividers
+      aCtx.fillStyle = '#1c1a18';
+      eCtx.fillStyle = '#000000';
+      aCtx.fillRect(sx + sw * 0.34, sy, 5, sh);
+      eCtx.fillRect(sx + sw * 0.34, sy, 5, sh);
+      aCtx.fillRect(sx + sw * 0.68, sy, 5, sh);
+      eCtx.fillRect(sx + sw * 0.68, sy, 5, sh);
+
+      hCtx.fillStyle = '#363636';
+      hCtx.fillRect(sx, sy, sw, sh);
+      rCtx.fillStyle = '#141414';
+      rCtx.fillRect(sx, sy, sw, sh);
+    }
+
     const set: PbrTextureSet = {
-      map: this.registerTexture(albedoC, true, THREE.RepeatWrapping, THREE.RepeatWrapping, 1, 2),
+      map: this.registerTexture(albedoC, true, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, 1, 1),
       normalMap: this.createNormalMapFromHeight(
         heightC,
         3.4,
         THREE.RepeatWrapping,
-        THREE.RepeatWrapping,
+        THREE.ClampToEdgeWrapping,
         1,
-        2
+        1
       ),
       roughnessMap: this.registerTexture(
         roughC,
         false,
         THREE.RepeatWrapping,
-        THREE.RepeatWrapping,
+        THREE.ClampToEdgeWrapping,
         1,
-        2
+        1
+      ),
+      emissiveMap: this.registerTexture(
+        emissiveC,
+        true,
+        THREE.RepeatWrapping,
+        THREE.ClampToEdgeWrapping,
+        1,
+        1
       )
     };
     this.classicBuildings.set(key, set);
@@ -1017,8 +1300,8 @@ export class TextureFactory {
   }
 
   /**
-   * Sunlit avenue asphalt PBR (1024x1024) with crisp lane markings, crosswalk
-   * bars, tire wear paths, and fine aggregate normal map.
+   * Wet black avenue asphalt PBR (1024x1024): #151920 base with crisp white
+   * crosswalk bars, yellow road dividers, and semi-wet reflective roughnessMap (0.22-0.55).
    */
   public getAvenueAsphaltPbr(): PbrTextureSet {
     if (this.avenueAsphalt) return this.avenueAsphalt;
@@ -1029,56 +1312,78 @@ export class TextureFactory {
     const { canvas: roughC, ctx: rCtx } = createCanvas(size, size);
     const rand = makeRng(88421);
 
-    aCtx.fillStyle = '#40454e';
+    // Wet dark black asphalt base (#151920)
+    aCtx.fillStyle = '#151920';
     aCtx.fillRect(0, 0, size, size);
     hCtx.fillStyle = '#808080';
     hCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = '#d4d4d4';
+    rCtx.fillStyle = '#888888'; // ~0.53 damp asphalt base roughness
     rCtx.fillRect(0, 0, size, size);
 
-    // Asphalt grain
+    // Semi-wet reflective puddle & damp patches (roughness 0.22 [56] to 0.55 [140])
+    for (let i = 0; i < 180; i++) {
+      const px = rand() * size;
+      const py = rand() * size;
+      const rx = 26 + rand() * 88;
+      const ry = 36 + rand() * 130;
+      const isWetPuddle = rand() > 0.42;
+      const rv = isWetPuddle ? 58 + ((rand() * 32) | 0) : 112 + ((rand() * 28) | 0);
+      rCtx.fillStyle = `rgba(${rv},${rv},${rv},0.48)`;
+      rCtx.beginPath();
+      rCtx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+      rCtx.fill();
+
+      if (isWetPuddle) {
+        aCtx.fillStyle = 'rgba(8, 10, 14, 0.22)';
+        aCtx.beginPath();
+        aCtx.ellipse(px, py, rx * 0.9, ry * 0.9, 0, 0, Math.PI * 2);
+        aCtx.fill();
+      }
+    }
+
+    // Fine dark asphalt aggregate grain
     for (let i = 0; i < 16000; i++) {
       const x = (rand() * size) | 0;
       const y = (rand() * size) | 0;
-      const bright = rand() > 0.5;
-      aCtx.fillStyle = bright ? 'rgba(230,234,240,0.08)' : 'rgba(12,15,20,0.15)';
+      const bright = rand() > 0.52;
+      aCtx.fillStyle = bright ? 'rgba(90,98,112,0.12)' : 'rgba(6,8,12,0.22)';
       aCtx.fillRect(x, y, 2, 2);
-      hCtx.fillStyle = bright ? 'rgba(180,180,180,0.28)' : 'rgba(72,72,72,0.28)';
+      hCtx.fillStyle = bright ? 'rgba(176,176,176,0.26)' : 'rgba(72,72,72,0.26)';
       hCtx.fillRect(x, y, 2, 2);
     }
 
-    // Subtle glossy tire-wear tracks in each of the 4 lanes
+    // Semi-wet glossy tire tracks along the 4 traffic lanes (~0.24 roughness)
     for (const lx of [145, 365, 659, 879]) {
-      rCtx.fillStyle = 'rgba(155, 155, 155, 0.55)';
-      rCtx.fillRect(lx - 38, 0, 26, size);
-      rCtx.fillRect(lx + 12, 0, 26, size);
+      rCtx.fillStyle = 'rgba(62, 62, 62, 0.65)';
+      rCtx.fillRect(lx - 38, 0, 28, size);
+      rCtx.fillRect(lx + 10, 0, 28, size);
     }
 
     // Crisp outer edge white lines
-    aCtx.fillStyle = 'rgba(241, 245, 249, 0.85)';
-    aCtx.fillRect(32, 0, 14, size);
-    aCtx.fillRect(size - 46, 0, 14, size);
+    aCtx.fillStyle = '#cfd7e2';
+    aCtx.fillRect(28, 0, 14, size);
+    aCtx.fillRect(size - 42, 0, 14, size);
 
-    // Double amber center divider
-    aCtx.fillStyle = '#f5b324';
+    // Vivid yellow double center divider
+    aCtx.fillStyle = '#e8ab1c';
     aCtx.fillRect(492, 0, 14, size);
     aCtx.fillRect(518, 0, 14, size);
 
-    // Dashed lane markings
-    aCtx.fillStyle = 'rgba(241, 245, 249, 0.82)';
-    for (let y = 120; y < size - 80; y += 160) {
+    // Crisp dashed lane markings
+    aCtx.fillStyle = '#d4dce6';
+    for (let y = 135; y < size - 70; y += 156) {
       aCtx.fillRect(256, y, 12, 82);
       aCtx.fillRect(756, y, 12, 82);
     }
 
-    // Pedestrian zebra crosswalk near top of tile
-    aCtx.fillStyle = 'rgba(244, 246, 250, 0.86)';
-    rCtx.fillStyle = '#909090';
-    for (let x = 76; x < size - 76; x += 68) {
-      aCtx.fillRect(x, 24, 38, 86);
-      rCtx.fillRect(x, 24, 38, 86);
-      hCtx.fillStyle = '#9a9a9a';
-      hCtx.fillRect(x, 24, 38, 86);
+    // Sharp pedestrian zebra crosswalk bars near top of tile
+    aCtx.fillStyle = '#dfe5ee';
+    rCtx.fillStyle = '#686868';
+    for (let x = 72; x < size - 72; x += 66) {
+      aCtx.fillRect(x, 22, 40, 92);
+      rCtx.fillRect(x, 22, 40, 92);
+      hCtx.fillStyle = '#9c9c9c';
+      hCtx.fillRect(x, 22, 40, 92);
     }
 
     this.avenueAsphalt = {
@@ -1118,14 +1423,14 @@ export class TextureFactory {
     const { canvas: roughC, ctx: rCtx } = createCanvas(w, h);
     const rand = makeRng(style === 'yellow' ? 51123 : 91127);
 
-    const colorA = style === 'yellow' ? '#facc15' : '#ef4444';
-    const colorB = style === 'yellow' ? '#16181f' : '#f1f5f9';
+    const colorA = style === 'yellow' ? '#d9a514' : '#c42424';
+    const colorB = style === 'yellow' ? '#14171d' : '#bfc6d0';
 
     aCtx.fillStyle = colorB;
     aCtx.fillRect(0, 0, w, h);
     hCtx.fillStyle = '#848484';
     hCtx.fillRect(0, 0, w, h);
-    rCtx.fillStyle = '#5c5c5c';
+    rCtx.fillStyle = '#727272';
     rCtx.fillRect(0, 0, w, h);
 
     // Crisp diagonal stripes
@@ -1140,8 +1445,8 @@ export class TextureFactory {
       aCtx.fill();
     }
 
-    // Metallic border bevel
-    aCtx.strokeStyle = '#334155';
+    // Dark steel border bevel
+    aCtx.strokeStyle = '#252d38';
     aCtx.lineWidth = 22;
     aCtx.strokeRect(11, 11, w - 22, h - 22);
     hCtx.strokeStyle = '#dcdcdc';
@@ -1151,7 +1456,7 @@ export class TextureFactory {
     // Corner rivets / bolts
     for (const bx of [54, w - 54]) {
       for (const by of [54, h - 54]) {
-        aCtx.fillStyle = '#94a3b8';
+        aCtx.fillStyle = '#687382';
         aCtx.beginPath();
         aCtx.arc(bx, by, 14, 0, Math.PI * 2);
         aCtx.fill();
@@ -1159,7 +1464,7 @@ export class TextureFactory {
         hCtx.beginPath();
         hCtx.arc(bx, by, 16, 0, Math.PI * 2);
         hCtx.fill();
-        rCtx.fillStyle = '#383838';
+        rCtx.fillStyle = '#484848';
         rCtx.beginPath();
         rCtx.arc(bx, by, 14, 0, Math.PI * 2);
         rCtx.fill();
@@ -1172,17 +1477,17 @@ export class TextureFactory {
       const sy = rand() * h;
       const sw = 4 + rand() * 24;
       const sh = 1 + rand() * 3;
-      aCtx.fillStyle = rand() > 0.45 ? 'rgba(220,226,236,0.14)' : 'rgba(20,16,12,0.18)';
+      aCtx.fillStyle = rand() > 0.45 ? 'rgba(160,168,180,0.14)' : 'rgba(14,12,10,0.24)';
       aCtx.fillRect(sx, sy, sw, sh);
-      rCtx.fillStyle = rand() > 0.5 ? '#c6c6c6' : '#3a3a3a';
+      rCtx.fillStyle = rand() > 0.5 ? '#c6c6c6' : '#4a4a4a';
       rCtx.fillRect(sx, sy, sw, sh);
     }
 
-    const grimeGrad = aCtx.createLinearGradient(0, h * 0.72, 0, h);
-    grimeGrad.addColorStop(0, 'rgba(38, 30, 22, 0)');
-    grimeGrad.addColorStop(1, 'rgba(38, 30, 22, 0.36)');
+    const grimeGrad = aCtx.createLinearGradient(0, h * 0.7, 0, h);
+    grimeGrad.addColorStop(0, 'rgba(20, 18, 16, 0)');
+    grimeGrad.addColorStop(1, 'rgba(20, 18, 16, 0.48)');
     aCtx.fillStyle = grimeGrad;
-    aCtx.fillRect(0, h * 0.72, w, h * 0.28);
+    aCtx.fillRect(0, h * 0.7, w, h * 0.3);
 
     const set: PbrTextureSet = {
       map: this.registerTexture(albedoC, true, THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping),
@@ -1204,7 +1509,8 @@ export class TextureFactory {
   }
 
   /**
-   * e) High-contrast 1024x512 LED billboards engineered to trigger UnrealBloomPass.
+   * e) High-contrast 1024x512 LED billboards with deep saturated dark backgrounds
+   *    and sharp legible typography (no white backgrounds that saturate Bloom).
    */
   public getLedBillboard(index: number): BillboardTextureSet {
     const key = ((index % BILLBOARD_DEFS.length) + BILLBOARD_DEFS.length) % BILLBOARD_DEFS.length;
@@ -1219,17 +1525,17 @@ export class TextureFactory {
 
     const drawScreen = (ctx: CanvasRenderingContext2D, isEmissive: boolean) => {
       const grad = ctx.createLinearGradient(0, 0, w, h);
-      grad.addColorStop(0, isEmissive ? '#08050b' : def.bgA);
-      grad.addColorStop(1, isEmissive ? '#140b18' : def.bgB);
+      grad.addColorStop(0, isEmissive ? '#050408' : def.bgA);
+      grad.addColorStop(1, isEmissive ? '#0d0914' : def.bgB);
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
-      // Dynamic diagonal kinetic light slashes
+      // Saturated diagonal kinetic accent slash
       const slashGrad = ctx.createLinearGradient(560, 0, w, h);
       slashGrad.addColorStop(0, def.accentA);
       slashGrad.addColorStop(1, def.accentB);
       ctx.save();
-      ctx.globalAlpha = isEmissive ? 0.34 : 0.24;
+      ctx.globalAlpha = isEmissive ? 0.24 : 0.18;
       ctx.fillStyle = slashGrad;
       ctx.beginPath();
       ctx.moveTo(690, 0);
@@ -1240,45 +1546,44 @@ export class TextureFactory {
       ctx.fill();
       ctx.restore();
 
-      // Glowing outer neon border
+      // Crisp outer neon border
       const borderGrad = ctx.createLinearGradient(0, 0, w, h);
       borderGrad.addColorStop(0, def.accentA);
       borderGrad.addColorStop(1, def.accentB);
       ctx.strokeStyle = borderGrad;
-      ctx.lineWidth = 18;
+      ctx.lineWidth = 14;
       ctx.strokeRect(18, 18, w - 36, h - 36);
 
-      // Subtitle pill text
+      // Subtitle text
       ctx.fillStyle = def.accentA;
       ctx.font = '800 36px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(def.sub, w / 2, 134, w - 120);
 
-      // Bold headline with vivid contrast for Bloom
+      // Sharp headline with controlled glow (never saturating Bloom into white)
       ctx.save();
       ctx.font = '900 104px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       ctx.shadowColor = def.accentB;
-      ctx.shadowBlur = isEmissive ? 26 : 14;
+      ctx.shadowBlur = isEmissive ? 12 : 6;
       if (key === 0) {
-        // KAKA'S EDITION special fiery gold gradient
         const textGrad = ctx.createLinearGradient(0, 210, 0, 330);
-        textGrad.addColorStop(0, '#fff9c4');
-        textGrad.addColorStop(0.5, '#ffca28');
-        textGrad.addColorStop(1, '#ff3d00');
+        textGrad.addColorStop(0, '#ffe082');
+        textGrad.addColorStop(0.5, '#f5b01e');
+        textGrad.addColorStop(1, '#e03914');
         ctx.fillStyle = textGrad;
       } else {
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = '#d9e6f7';
       }
       ctx.fillText(def.title, w / 2, 272, w - 110);
       ctx.restore();
 
-      // Bottom high-energy accent bar
+      // Bottom accent bar
       ctx.fillStyle = borderGrad;
-      ctx.fillRect(282, 374, 460, 16);
+      ctx.fillRect(282, 374, 460, 14);
 
       // Subtle LED dot-matrix horizontal scanlines
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
       for (let y = 0; y < h; y += 8) {
         ctx.fillRect(0, y, w, 2);
       }
@@ -1309,6 +1614,7 @@ export class TextureFactory {
     this.trainSide = undefined;
     this.trainFront = undefined;
     this.trainRoof = undefined;
+    this.hvacGrille = undefined;
     this.avenueAsphalt = undefined;
     this.glassTowers.clear();
     this.classicBuildings.clear();

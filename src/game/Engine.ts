@@ -83,11 +83,11 @@ export class Engine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 0.78;
 
-    // Scene, physical Golden Hour Sky & warm atmospheric haze
+    // Scene, physical clean blue sky & distant dark slate urban haze
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0xdabfa3, 0.0068);
+    this.scene.fog = new THREE.Fog(0x232d3b, 95, 270);
 
     this.camera = new THREE.PerspectiveCamera(BASE_FOV, width / height, 0.4, 340);
     this.camera.position.set(0, 4.1, 7.2);
@@ -103,7 +103,7 @@ export class Engine {
     this.composer.setSize(width, height);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.42, 0.55, 0.88);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.20, 0.30, 1.45);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
@@ -229,17 +229,17 @@ export class Engine {
 
   private configureSkyUniforms(sky: Sky): void {
     const uniforms = sky.material.uniforms;
-    uniforms['turbidity'].value = 6.5;
-    uniforms['rayleigh'].value = 2.1;
-    uniforms['mieCoefficient'].value = 0.006;
-    uniforms['mieDirectionalG'].value = 0.84;
+    uniforms['turbidity'].value = 3.2;
+    uniforms['rayleigh'].value = 1.4;
+    uniforms['mieCoefficient'].value = 0.003;
+    uniforms['mieDirectionalG'].value = 0.72;
     uniforms['sunPosition'].value.copy(this.sunDirection);
   }
 
   private setupPhysicalSkyAndEnvironment(): void {
-    // Golden hour sun: ~13° elevation, azimuth pointing left-forward (-x, +y, -z)
-    const phi = THREE.MathUtils.degToRad(90 - 13);
-    const theta = THREE.MathUtils.degToRad(-142);
+    // High-contrast lateral sun: 32° elevation, -55° lateral azimuth (upper-left behind camera, never facing camera)
+    const phi = THREE.MathUtils.degToRad(90 - 32);
+    const theta = THREE.MathUtils.degToRad(-55);
     this.sunDirection.setFromSphericalCoords(1, phi, theta);
 
     const sky = new Sky();
@@ -247,7 +247,7 @@ export class Engine {
     this.configureSkyUniforms(sky);
     this.scene.add(sky);
 
-    // Bake HDR PMREM environment directly from physical sky for realistic PBR reflections
+    // Bake HDR PMREM environment from clean blue sky with controlled intensity for dark steel reflections
     const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     pmremGenerator.compileEquirectangularShader();
 
@@ -259,7 +259,7 @@ export class Engine {
 
     this.envRenderTarget = pmremGenerator.fromScene(envScene, 0.04);
     this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 1.35;
+    this.scene.environmentIntensity = 0.50;
 
     pmremGenerator.dispose();
     envSky.geometry.dispose();
@@ -267,35 +267,30 @@ export class Engine {
   }
 
   private setupLights(): THREE.DirectionalLight {
-    // Sky-to-warm-ground ambient fill
-    const hemi = new THREE.HemisphereLight(0x8ec5ff, 0x5a4638, 1.0);
+    // Cool sky fill with very dark ground bounce to preserve deep shadows
+    const hemi = new THREE.HemisphereLight(0x6b9ad4, 0x161920, 0.42);
     this.scene.add(hemi);
 
-    // Primary Golden Hour sun directional light with 2048x2048 compact shadow frustum
-    const sun = new THREE.DirectionalLight(0xffe1b8, 3.0);
+    // Warm-neutral directional sun casting crisp, deep 2048x2048 shadows
+    const sun = new THREE.DirectionalLight(0xfff0d8, 1.65);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.035;
+    sun.shadow.normalBias = 0.03;
     sun.shadow.camera.near = 4;
-    sun.shadow.camera.far = 135;
+    sun.shadow.camera.far = 140;
     sun.shadow.camera.left = -28;
     sun.shadow.camera.right = 28;
     sun.shadow.camera.top = 28;
     sun.shadow.camera.bottom = -28;
     sun.position.set(
-      this.sunDirection.x * 58,
-      Math.max(26, this.sunDirection.y * 58 + 18),
-      this.sunDirection.z * 58
+      this.sunDirection.x * 62,
+      Math.max(28, this.sunDirection.y * 62),
+      this.sunDirection.z * 62
     );
     sun.target.position.set(0, 0, -10);
     this.scene.add(sun);
     this.scene.add(sun.target);
-
-    // Subtle warm cinematic backlight to rim-sculpt runner and metallic trains
-    const rim = new THREE.DirectionalLight(0xffb470, 0.8);
-    rim.position.set(16, 11, 20);
-    this.scene.add(rim);
 
     return sun;
   }
@@ -305,9 +300,9 @@ export class Engine {
     const targetX = this.player.x * 0.4;
     this.sunLight.target.position.set(targetX, 0, targetZ);
     this.sunLight.position.set(
-      targetX + this.sunDirection.x * 58,
-      Math.max(26, this.sunDirection.y * 58 + 18),
-      targetZ + this.sunDirection.z * 58
+      targetX + this.sunDirection.x * 62,
+      Math.max(28, this.sunDirection.y * 62),
+      targetZ + this.sunDirection.z * 62
     );
     this.sunLight.target.updateMatrixWorld();
   }

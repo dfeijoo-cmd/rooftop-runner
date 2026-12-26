@@ -72,60 +72,66 @@ export class Player {
   };
 
   constructor() {
-    // High-craft PBR materials for athletic streetwear runner
+    // Matte high-contrast PBR materials (zero specular burn)
     const hoodieMat = new THREE.MeshStandardMaterial({
-      color: 0xd92020,
-      roughness: 0.58,
-      metalness: 0.05,
-      envMapIntensity: 0.95
+      color: 0xb51212,
+      roughness: 0.78,
+      metalness: 0.0,
+      envMapIntensity: 0.25
     });
     const hoodieShadeMat = new THREE.MeshStandardMaterial({
-      color: 0xa41616,
-      roughness: 0.68,
-      metalness: 0.04,
-      envMapIntensity: 0.8
+      color: 0x870d0d,
+      roughness: 0.84,
+      metalness: 0.0,
+      envMapIntensity: 0.2
     });
     const drawstringMat = new THREE.MeshStandardMaterial({
-      color: 0xf4f6fa,
-      roughness: 0.45,
-      metalness: 0.08
+      color: 0xcfd4dc,
+      roughness: 0.8,
+      metalness: 0.0,
+      envMapIntensity: 0.2
     });
     const zipperMat = new THREE.MeshStandardMaterial({
-      color: 0xcbd5e1,
-      roughness: 0.28,
-      metalness: 0.85
+      color: 0x616b78,
+      roughness: 0.48,
+      metalness: 0.6,
+      envMapIntensity: 0.45
     });
     const joggersMat = new THREE.MeshStandardMaterial({
-      color: 0x181f2b,
-      roughness: 0.72,
-      metalness: 0.08,
-      envMapIntensity: 0.85
+      color: 0x1d3557,
+      roughness: 0.82,
+      metalness: 0.0,
+      envMapIntensity: 0.25
     });
     const skinMat = new THREE.MeshStandardMaterial({
-      color: 0xe0ac85,
-      roughness: 0.56,
-      metalness: 0.04
+      color: 0xcf9b74,
+      roughness: 0.72,
+      metalness: 0.0,
+      envMapIntensity: 0.25
     });
     const hairMat = new THREE.MeshStandardMaterial({
-      color: 0x1a1412,
-      roughness: 0.68,
-      metalness: 0.12
+      color: 0x241c18,
+      roughness: 0.9,
+      metalness: 0.0,
+      envMapIntensity: 0.2
     });
     const sneakerWhiteMat = new THREE.MeshStandardMaterial({
-      color: 0xf6f8fb,
-      roughness: 0.36,
-      metalness: 0.12,
-      envMapIntensity: 1.05
+      color: 0xcfd4dc,
+      roughness: 0.75,
+      metalness: 0.0,
+      envMapIntensity: 0.25
     });
     const sneakerSoleMat = new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
-      roughness: 0.55,
-      metalness: 0.05
+      color: 0x1e232a,
+      roughness: 0.88,
+      metalness: 0.0,
+      envMapIntensity: 0.2
     });
     const sneakerAccentMat = new THREE.MeshStandardMaterial({
-      color: 0xdc2626,
-      roughness: 0.42,
-      metalness: 0.15
+      color: 0xa31414,
+      roughness: 0.78,
+      metalness: 0.0,
+      envMapIntensity: 0.25
     });
 
     // --- Pelvis / Athletic Hip Base ---

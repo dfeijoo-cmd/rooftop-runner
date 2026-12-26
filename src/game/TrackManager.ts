@@ -98,8 +98,9 @@ export class TrackManager {
   private readonly noseBevelGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.08, 1.35, 0.28);
   private readonly windshieldGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.24, 1.06, 0.14);
   private readonly bumperGeo = new THREE.BoxGeometry(TRAIN_WIDTH + 0.04, 0.34, 0.34);
-  private readonly acUnitGeo = new THREE.BoxGeometry(1.22, 0.2, 2.05);
-  private readonly acFanGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.05, 14);
+  private readonly acUnitGeo = new THREE.BoxGeometry(1.26, 0.22, 2.25);
+  private readonly acRailGeo = new THREE.BoxGeometry(1.32, 0.06, 0.14);
+  private readonly roofProfileGeo = new THREE.BoxGeometry(0.07, 0.07, TRAIN_LENGTH - 0.7);
   private readonly pantoBarGeo = new THREE.CylinderGeometry(0.028, 0.028, 1.25, 8);
   private readonly pantoShoeGeo = new THREE.BoxGeometry(1.35, 0.05, 0.16);
   private readonly headlightGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.09, 14);
@@ -141,79 +142,83 @@ export class TrackManager {
     this.rampGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     this.rampGeo.computeVertexNormals();
 
-    // High-resolution 1024px PBR texture sets
+    // High-resolution 1024px dark PBR texture sets
     const trainSidePbr = this.textures.getTrainSidePbr();
     const trainFrontPbr = this.textures.getTrainFrontPbr();
     const trainRoofPbr = this.textures.getTrainRoofPbr();
+    const hvacGrillePbr = this.textures.getHvacGrillePbr();
     const yellowBarrierPbr = this.textures.getHazardBarrierPbr('yellow');
     const redBarrierPbr = this.textures.getHazardBarrierPbr('red');
 
     this.trainBodyMat = new THREE.MeshStandardMaterial({
-      color: 0xc2ccd8,
-      metalness: 0.85,
-      roughness: 0.22,
-      envMapIntensity: 1.5
+      color: 0x373f4a,
+      metalness: 0.72,
+      roughness: 0.32,
+      envMapIntensity: 0.85
     });
     this.trainSideMat = new THREE.MeshStandardMaterial({
       map: trainSidePbr.map,
       normalMap: trainSidePbr.normalMap,
-      normalScale: new THREE.Vector2(0.85, 0.85),
+      normalScale: new THREE.Vector2(0.9, 0.9),
       roughnessMap: trainSidePbr.roughnessMap,
       emissiveMap: trainSidePbr.emissiveMap,
-      emissive: new THREE.Color(0xffdfa8),
-      emissiveIntensity: 0.42,
-      metalness: 0.85,
-      roughness: 0.22,
-      envMapIntensity: 1.5
+      emissive: new THREE.Color(0xffcf87),
+      emissiveIntensity: 0.45,
+      metalness: 0.72,
+      roughness: 0.32,
+      envMapIntensity: 0.85
     });
     this.trainFrontMat = new THREE.MeshStandardMaterial({
       map: trainFrontPbr.map,
       normalMap: trainFrontPbr.normalMap,
-      normalScale: new THREE.Vector2(0.8, 0.8),
+      normalScale: new THREE.Vector2(0.85, 0.85),
       roughnessMap: trainFrontPbr.roughnessMap,
       emissiveMap: trainFrontPbr.emissiveMap,
-      emissive: new THREE.Color(0xffd066),
-      emissiveIntensity: 1.85,
-      metalness: 0.85,
-      roughness: 0.22,
-      envMapIntensity: 1.5
+      emissive: new THREE.Color(0xffc952),
+      emissiveIntensity: 1.75,
+      metalness: 0.72,
+      roughness: 0.32,
+      envMapIntensity: 0.85
     });
     this.trainWindshieldMat = new THREE.MeshStandardMaterial({
-      color: 0x0b1524,
-      metalness: 0.95,
-      roughness: 0.06,
-      envMapIntensity: 1.85
+      color: 0x0b0f14,
+      metalness: 0.82,
+      roughness: 0.08,
+      envMapIntensity: 1.05
     });
     this.trainRoofMat = new THREE.MeshStandardMaterial({
       map: trainRoofPbr.map,
       normalMap: trainRoofPbr.normalMap,
-      normalScale: new THREE.Vector2(0.95, 0.95),
+      normalScale: new THREE.Vector2(1.0, 1.0),
       roughnessMap: trainRoofPbr.roughnessMap,
-      metalness: 0.82,
-      roughness: 0.28,
-      envMapIntensity: 1.4
+      metalness: 0.72,
+      roughness: 0.32,
+      envMapIntensity: 0.85
     });
     this.trainAcMat = new THREE.MeshStandardMaterial({
-      color: 0x8d9aa8,
-      metalness: 0.78,
-      roughness: 0.34,
-      envMapIntensity: 1.25
+      map: hvacGrillePbr.map,
+      normalMap: hvacGrillePbr.normalMap,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughnessMap: hvacGrillePbr.roughnessMap,
+      metalness: 0.65,
+      roughness: 0.42,
+      envMapIntensity: 0.75
     });
     this.pantographMat = new THREE.MeshStandardMaterial({
-      color: 0x3b4452,
-      metalness: 0.86,
-      roughness: 0.28,
-      envMapIntensity: 1.2
+      color: 0x262c35,
+      metalness: 0.78,
+      roughness: 0.34,
+      envMapIntensity: 0.75
     });
     this.headlightMat = new THREE.MeshStandardMaterial({
-      color: 0xfffaf0,
-      emissive: 0xffebb8,
-      emissiveIntensity: 3.0,
-      roughness: 0.12,
+      color: 0xfff5db,
+      emissive: 0xffe2a6,
+      emissiveIntensity: 2.2,
+      roughness: 0.14,
       metalness: 0.1
     });
     this.headlightConeMat = new THREE.MeshBasicMaterial({
-      color: 0xffe9b5,
+      color: 0xffe6b0,
       transparent: true,
       opacity: 0.12,
       blending: THREE.AdditiveBlending,
@@ -221,9 +226,9 @@ export class TrackManager {
       side: THREE.DoubleSide
     });
     this.taillightMat = new THREE.MeshStandardMaterial({
-      color: 0xff3b3b,
-      emissive: 0xef2323,
-      emissiveIntensity: 2.5,
+      color: 0xe63232,
+      emissive: 0xd91c1c,
+      emissiveIntensity: 2.1,
       roughness: 0.18
     });
     this.rampMat = new THREE.MeshStandardMaterial({
@@ -231,40 +236,40 @@ export class TrackManager {
       normalMap: trainRoofPbr.normalMap,
       normalScale: new THREE.Vector2(1.1, 1.1),
       roughnessMap: trainRoofPbr.roughnessMap,
-      color: 0x6b7785,
-      metalness: 0.76,
+      color: 0x3b424c,
+      metalness: 0.72,
       roughness: 0.36,
-      envMapIntensity: 1.25
+      envMapIntensity: 0.8
     });
     this.lowBarrierStripeMat = new THREE.MeshStandardMaterial({
       map: yellowBarrierPbr.map,
       normalMap: yellowBarrierPbr.normalMap,
       normalScale: new THREE.Vector2(0.75, 0.75),
       roughnessMap: yellowBarrierPbr.roughnessMap,
-      roughness: 0.44,
-      metalness: 0.25,
-      envMapIntensity: 1.1
+      roughness: 0.56,
+      metalness: 0.22,
+      envMapIntensity: 0.65
     });
     this.highBarrierStripeMat = new THREE.MeshStandardMaterial({
       map: redBarrierPbr.map,
       normalMap: redBarrierPbr.normalMap,
       normalScale: new THREE.Vector2(0.75, 0.75),
       roughnessMap: redBarrierPbr.roughnessMap,
-      roughness: 0.44,
-      metalness: 0.25,
-      envMapIntensity: 1.1
+      roughness: 0.56,
+      metalness: 0.22,
+      envMapIntensity: 0.65
     });
     this.metalFrameMat = new THREE.MeshStandardMaterial({
-      color: 0x475569,
-      metalness: 0.84,
-      roughness: 0.3,
-      envMapIntensity: 1.3
+      color: 0x262c34,
+      metalness: 0.76,
+      roughness: 0.36,
+      envMapIntensity: 0.75
     });
     this.warningBeaconMat = new THREE.MeshStandardMaterial({
-      color: 0xffcf40,
-      emissive: 0xffa600,
-      emissiveIntensity: 2.4,
-      roughness: 0.18
+      color: 0xf5be36,
+      emissive: 0xe69500,
+      emissiveIntensity: 1.85,
+      roughness: 0.2
     });
 
     this.buildDeckSegments();
@@ -280,49 +285,41 @@ export class TrackManager {
       normalMap: concretePbr.normalMap,
       normalScale: new THREE.Vector2(1.0, 1.0),
       roughnessMap: concretePbr.roughnessMap,
-      roughness: 0.86,
-      metalness: 0.08,
-      envMapIntensity: 0.9
+      roughness: 0.92,
+      metalness: 0.06,
+      envMapIntensity: 0.55
     });
     const curbMat = new THREE.MeshStandardMaterial({
-      color: 0x8d959f,
+      color: 0x454b54,
       normalMap: concretePbr.normalMap,
       normalScale: new THREE.Vector2(0.6, 0.6),
-      roughness: 0.8,
-      metalness: 0.1,
-      envMapIntensity: 0.9
+      roughness: 0.84,
+      metalness: 0.08,
+      envMapIntensity: 0.5
     });
     const railMat = new THREE.MeshStandardMaterial({
-      color: 0xd8e0e8,
-      roughness: 0.18,
-      metalness: 0.92,
-      envMapIntensity: 1.65
+      color: 0x3b414a,
+      roughness: 0.30,
+      metalness: 0.78,
+      emissive: 0x000000,
+      envMapIntensity: 0.85
     });
     const tieMat = new THREE.MeshStandardMaterial({
-      color: 0x3b3530,
-      roughness: 0.9,
-      metalness: 0.08
+      color: 0x26221f,
+      roughness: 0.92,
+      metalness: 0.06
     });
     const gantrySteelMat = new THREE.MeshStandardMaterial({
-      color: 0x525e6e,
-      roughness: 0.34,
-      metalness: 0.84,
-      envMapIntensity: 1.35
-    });
-    const catenaryWireMat = new THREE.MeshStandardMaterial({
-      color: 0x1e242e,
+      color: 0x2a3038,
       roughness: 0.38,
-      metalness: 0.85
-    });
-    const insulatorMat = new THREE.MeshStandardMaterial({
-      color: 0xdbeafe,
-      roughness: 0.22,
-      metalness: 0.15
+      metalness: 0.76,
+      envMapIntensity: 0.75
     });
     const pillarMat = new THREE.MeshStandardMaterial({
-      color: 0x777e87,
+      color: 0x393f47,
       roughness: 0.88,
-      metalness: 0.08
+      metalness: 0.06,
+      envMapIntensity: 0.45
     });
 
     const deckGeo = new THREE.BoxGeometry(9.8, 0.72, DECK_SEGMENT_LENGTH);
@@ -336,14 +333,9 @@ export class TrackManager {
     const pillarGeo = new THREE.BoxGeometry(1.55, 7.8, 1.55);
     const crossBeamGeo = new THREE.BoxGeometry(9.4, 0.92, 1.65);
 
-    // Overhead catenary portal gantry geometries
-    const gantryColumnGeo = new THREE.BoxGeometry(0.32, 7.35, 0.32);
-    const gantryBeamGeo = new THREE.BoxGeometry(10.1, 0.34, 0.36);
-    const gantryUpperChordGeo = new THREE.BoxGeometry(10.1, 0.14, 0.26);
-    const gantryBraceGeo = new THREE.BoxGeometry(0.1, 0.92, 0.1);
-    const insulatorGeo = new THREE.CylinderGeometry(0.09, 0.12, 0.36, 10);
-    const wireGeo = new THREE.CylinderGeometry(0.022, 0.022, DECK_SEGMENT_LENGTH, 6);
-    wireGeo.rotateX(Math.PI / 2);
+    // Tall slender gantry columns + thin high overhead crossbeam at y = 12.0 (always clear of camera)
+    const gantryColumnGeo = new THREE.BoxGeometry(0.26, 12.1, 0.26);
+    const gantryBeamGeo = new THREE.BoxGeometry(10.0, 0.16, 0.18);
 
     for (let i = 0; i < DECK_SEGMENTS_COUNT; i++) {
       const seg = new THREE.Group();
@@ -376,7 +368,7 @@ export class TrackManager {
         }
       }
 
-      // Mirror-polished twin steel rails & sleepers across all 3 lanes
+      // Worn dark steel twin rails & sleepers across all 3 lanes
       for (const lane of [-1, 0, 1] as const) {
         const lx = lane * LANE_WIDTH;
         const leftRail = new THREE.Mesh(railGeo, railMat);
@@ -396,55 +388,25 @@ export class TrackManager {
           tie.receiveShadow = true;
           seg.add(tie);
         }
-
-        // Overhead contact & messenger catenary wires per lane
-        const contactWire = new THREE.Mesh(wireGeo, catenaryWireMat);
-        contactWire.position.set(lx, 6.28, 0);
-        seg.add(contactWire);
-
-        const messengerWire = new THREE.Mesh(wireGeo, catenaryWireMat);
-        messengerWire.position.set(lx, 6.92, 0);
-        seg.add(messengerWire);
       }
 
-      // Overhead steel gantry portal casting rhythmic architectural shadows across the tracks
+      // Tall industrial side masts & thin high overhead portal beam (y = 12.0 >= 11.5, never crossing camera)
       const gantry = new THREE.Group();
       for (const side of [-1, 1] as const) {
         const col = new THREE.Mesh(gantryColumnGeo, gantrySteelMat);
-        col.position.set(side * 4.86, 3.85, 0);
+        col.position.set(side * 4.86, 6.05, 0);
         col.castShadow = true;
         col.receiveShadow = true;
         gantry.add(col);
       }
 
       const mainBeam = new THREE.Mesh(gantryBeamGeo, gantrySteelMat);
-      mainBeam.position.set(0, 6.95, 0);
+      mainBeam.position.set(0, 12.0, 0);
       mainBeam.castShadow = true;
       gantry.add(mainBeam);
-
-      const upperChord = new THREE.Mesh(gantryUpperChordGeo, gantrySteelMat);
-      upperChord.position.set(0, 7.52, 0);
-      upperChord.castShadow = true;
-      gantry.add(upperChord);
-
-      // Truss diagonal struts
-      for (let bx = -4.2; bx <= 4.2; bx += 1.4) {
-        const strut = new THREE.Mesh(gantryBraceGeo, gantrySteelMat);
-        strut.position.set(bx, 7.24, 0);
-        strut.rotation.z = bx >= 0 ? 0.48 : -0.48;
-        strut.castShadow = true;
-        gantry.add(strut);
-      }
-
-      // Ceramic catenary insulators over each lane
-      for (const lane of [-1, 0, 1] as const) {
-        const ins = new THREE.Mesh(insulatorGeo, insulatorMat);
-        ins.position.set(lane * LANE_WIDTH, 6.55, 0);
-        gantry.add(ins);
-      }
       seg.add(gantry);
 
-      // Concrete viaduct support piers descending to the sunlit avenue (y = -8)
+      // Concrete viaduct support piers descending to the wet avenue (y = -8)
       const crossBeam = new THREE.Mesh(crossBeamGeo, pillarMat);
       crossBeam.position.set(0, -1.08, 0);
       seg.add(crossBeam);
@@ -487,14 +449,23 @@ export class TrackManager {
     body.receiveShadow = true;
     group.add(body);
 
-    // Corrugated walkable metallic roof flush at y = TRAIN_ROOF_Y (3.2)
+    // Corrugated walkable dark gunmetal roof flush at y = TRAIN_ROOF_Y (3.2)
     const roof = new THREE.Mesh(this.trainRoofGeo, this.trainRoofMat);
     roof.position.y = TRAIN_ROOF_Y - 0.08;
     roof.castShadow = true;
     roof.receiveShadow = true;
     group.add(roof);
 
-    // Aerodynamic beveled nose & mirror-dark tinted windshield at front (+z)
+    // Low-profile metallic roof edge trim rails along left & right sides
+    for (const rx of [-0.94, 0.94]) {
+      const profileRail = new THREE.Mesh(this.roofProfileGeo, this.metalFrameMat);
+      profileRail.position.set(rx, TRAIN_ROOF_Y + 0.035, 0);
+      profileRail.castShadow = true;
+      profileRail.receiveShadow = true;
+      group.add(profileRail);
+    }
+
+    // Aerodynamic beveled nose & dark tinted windshield at front (+z)
     const frontFaceZ = (TRAIN_LENGTH - 0.24) / 2;
     if (!withRamp) {
       const noseLower = new THREE.Mesh(this.noseBevelGeo, this.trainBodyMat);
@@ -525,19 +496,20 @@ export class TrackManager {
     rearBumper.receiveShadow = true;
     group.add(rearBumper);
 
-    // Low-profile metallic rooftop HVAC modules & cooling fans
+    // Dark low-profile rooftop HVAC modules with textured ventilation louver grilles & structural ribs
     for (const zOff of [-3.6, 0.2, 3.8]) {
       const ac = new THREE.Mesh(this.acUnitGeo, this.trainAcMat);
-      ac.position.set(0, TRAIN_ROOF_Y + 0.09, zOff);
+      ac.position.set(0, TRAIN_ROOF_Y + 0.11, zOff);
       ac.castShadow = true;
       ac.receiveShadow = true;
       group.add(ac);
 
-      for (const fz of [-0.46, 0.46]) {
-        const fan = new THREE.Mesh(this.acFanGeo, this.metalFrameMat);
-        fan.position.set(0, TRAIN_ROOF_Y + 0.2, zOff + fz);
-        fan.receiveShadow = true;
-        group.add(fan);
+      for (const rz of [-1.06, 0, 1.06]) {
+        const rib = new THREE.Mesh(this.acRailGeo, this.metalFrameMat);
+        rib.position.set(0, TRAIN_ROOF_Y + 0.22, zOff + rz);
+        rib.castShadow = true;
+        rib.receiveShadow = true;
+        group.add(rib);
       }
     }
 
@@ -560,7 +532,7 @@ export class TrackManager {
     shoe.castShadow = true;
     group.add(shoe);
 
-    // High-intensity Bloom LED headlights + soft additive volumetric light cones
+    // Controlled Bloom LED headlights + subtle additive light cones (opacity 0.12)
     const lampZ = frontFaceZ + (withRamp ? 0.04 : 0.19);
     for (const hx of [-0.62, 0.62]) {
       const lamp = new THREE.Mesh(this.headlightGeo, this.headlightMat);

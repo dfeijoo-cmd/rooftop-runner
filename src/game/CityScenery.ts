@@ -30,17 +30,20 @@ export class CityScenery {
   private readonly waterLegGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.4, 6);
   private readonly beaconGeo = new THREE.SphereGeometry(0.24, 10, 10);
 
-  // Avenue props
-  private readonly poleGeo = new THREE.CylinderGeometry(0.1, 0.14, 6.2, 8);
-  private readonly armGeo = new THREE.BoxGeometry(1.65, 0.12, 0.14);
-  private readonly lampGeo = new THREE.BoxGeometry(0.55, 0.12, 0.28);
-  private readonly trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 2.5, 8);
-  private readonly canopyMainGeo = new THREE.SphereGeometry(1.55, 12, 10);
-  private readonly canopySubGeo = new THREE.SphereGeometry(1.15, 10, 8);
+  // Avenue props (strictly at lower avenue sidewalk level, never rising near viaduct)
+  private readonly poleGeo = new THREE.CylinderGeometry(0.09, 0.13, 5.4, 8);
+  private readonly armGeo = new THREE.BoxGeometry(1.5, 0.1, 0.12);
+  private readonly lampGeo = new THREE.BoxGeometry(0.52, 0.11, 0.26);
+  private readonly planterGeo = new THREE.BoxGeometry(1.15, 0.42, 1.15);
+  private readonly trunkGeo = new THREE.CylinderGeometry(0.11, 0.16, 1.25, 7);
+  private readonly foliageClusterGeo = new THREE.DodecahedronGeometry(0.76, 0);
+  private readonly foliageSubGeo = new THREE.DodecahedronGeometry(0.54, 0);
 
-  // Vehicles (yellow taxis, red buses & metallic sedans)
+  // Vehicles (yellow taxis, white delivery vans, red buses & dark sedans)
   private readonly carBodyGeo = new THREE.BoxGeometry(1.92, 0.68, 4.2);
   private readonly carCabinGeo = new THREE.BoxGeometry(1.62, 0.58, 2.1);
+  private readonly vanBodyGeo = new THREE.BoxGeometry(2.05, 1.48, 4.9);
+  private readonly vanWindshieldGeo = new THREE.BoxGeometry(1.92, 0.64, 1.25);
   private readonly busBodyGeo = new THREE.BoxGeometry(2.35, 2.35, 8.2);
   private readonly busGlassGeo = new THREE.BoxGeometry(2.4, 0.92, 7.1);
   private readonly busAcGeo = new THREE.BoxGeometry(1.45, 0.28, 3.1);
@@ -68,6 +71,7 @@ export class CityScenery {
   private readonly wheelMat: THREE.MeshStandardMaterial;
   private readonly taxiPaintMat: THREE.MeshStandardMaterial;
   private readonly taxiSignMat: THREE.MeshStandardMaterial;
+  private readonly vanWhiteMat: THREE.MeshStandardMaterial;
   private readonly busRedMat: THREE.MeshStandardMaterial;
   private readonly sedanMats: THREE.MeshStandardMaterial[];
 
@@ -75,7 +79,7 @@ export class CityScenery {
     this.textures = textures ?? new TextureFactory(4);
     this.wheelGeo.rotateZ(Math.PI / 2);
 
-    // Style 1: Reflective Golden Hour glass curtain-wall towers
+    // Style 1: Dark graphite/bronze curtain-wall towers with warm street-level vitrinas
     for (let v = 0; v < 3; v++) {
       const pbr = this.textures.getGlassTowerPbr(v);
       this.glassTowerMats.push(
@@ -85,16 +89,16 @@ export class CityScenery {
           normalScale: new THREE.Vector2(0.85, 0.85),
           roughnessMap: pbr.roughnessMap,
           emissiveMap: pbr.emissiveMap,
-          emissive: new THREE.Color(0xffe7bc),
-          emissiveIntensity: 0.28,
-          metalness: 0.78,
-          roughness: 0.16,
-          envMapIntensity: 1.7
+          emissive: new THREE.Color(0xffcf87),
+          emissiveIntensity: 1.35,
+          metalness: 0.68,
+          roughness: 0.22,
+          envMapIntensity: 0.95
         })
       );
     }
 
-    // Style 2 & 3: Classic warm brick and sunlit limestone/concrete buildings
+    // Style 2 & 3: Dark brownstone brick & graphite-bronze stone with warm street-level vitrinas
     for (let v = 0; v < 2; v++) {
       const pbr = this.textures.getClassicBuildingPbr(v);
       this.classicBuildingMats.push(
@@ -103,14 +107,17 @@ export class CityScenery {
           normalMap: pbr.normalMap,
           normalScale: new THREE.Vector2(1.05, 1.05),
           roughnessMap: pbr.roughnessMap,
-          metalness: 0.12,
+          emissiveMap: pbr.emissiveMap,
+          emissive: new THREE.Color(0xffcf87),
+          emissiveIntensity: 1.35,
+          metalness: 0.14,
           roughness: 0.78,
-          envMapIntensity: 0.9
+          envMapIntensity: 0.55
         })
       );
     }
 
-    // 4 Giant LED billboards with emissiveIntensity 1.6 for realistic Bloom
+    // 4 Giant LED billboards calibrated to emissiveIntensity 0.85 (crisp, vibrant, never blinding)
     for (let i = 0; i < 4; i++) {
       const bb = this.textures.getLedBillboard(i);
       this.billboardMats.push(
@@ -118,9 +125,10 @@ export class CityScenery {
           map: bb.map,
           emissiveMap: bb.emissiveMap,
           emissive: new THREE.Color(0xffffff),
-          emissiveIntensity: 1.6,
-          roughness: 0.2,
-          metalness: 0.15
+          emissiveIntensity: 0.85,
+          roughness: 0.35,
+          metalness: 0.12,
+          envMapIntensity: 0.4
         })
       );
     }
@@ -131,104 +139,126 @@ export class CityScenery {
       normalMap: roadPbr.normalMap,
       normalScale: new THREE.Vector2(0.85, 0.85),
       roughnessMap: roadPbr.roughnessMap,
-      roughness: 0.82,
-      metalness: 0.12,
-      envMapIntensity: 1.0
+      roughness: 0.92,
+      metalness: 0.15,
+      envMapIntensity: 0.9
     });
 
     this.sidewalkMat = new THREE.MeshStandardMaterial({
-      color: 0xa4a9b0,
-      roughness: 0.88,
-      metalness: 0.06
+      color: 0x363c44,
+      roughness: 0.8,
+      metalness: 0.08,
+      envMapIntensity: 0.5
     });
     this.rooftopMat = new THREE.MeshStandardMaterial({
-      color: 0x5c6470,
-      roughness: 0.82,
-      metalness: 0.16
+      color: 0x262b33,
+      roughness: 0.85,
+      metalness: 0.14,
+      envMapIntensity: 0.45
     });
     this.corniceMat = new THREE.MeshStandardMaterial({
-      color: 0xd8cfc2,
-      roughness: 0.76,
-      metalness: 0.08
+      color: 0x45403b,
+      roughness: 0.82,
+      metalness: 0.08,
+      envMapIntensity: 0.45
     });
     this.darkMetalMat = new THREE.MeshStandardMaterial({
-      color: 0x333c4a,
-      roughness: 0.36,
-      metalness: 0.82,
-      envMapIntensity: 1.3
+      color: 0x222831,
+      roughness: 0.38,
+      metalness: 0.78,
+      envMapIntensity: 0.75
     });
     this.waterWoodMat = new THREE.MeshStandardMaterial({
-      color: 0x7c5a40,
-      roughness: 0.86,
-      metalness: 0.06
+      color: 0x4a3628,
+      roughness: 0.88,
+      metalness: 0.05,
+      envMapIntensity: 0.4
     });
     this.trunkMat = new THREE.MeshStandardMaterial({
-      color: 0x5c4330,
+      color: 0x33261c,
       roughness: 0.92,
-      metalness: 0.04
+      metalness: 0.04,
+      envMapIntensity: 0.3
     });
+    // Natural dark urban foliage strictly for lower avenue sidewalk planters (#233b24)
     this.foliageMats = [
-      new THREE.MeshStandardMaterial({ color: 0x4b7a3d, roughness: 0.84, metalness: 0.04 }),
-      new THREE.MeshStandardMaterial({ color: 0x628c44, roughness: 0.82, metalness: 0.04 })
+      new THREE.MeshStandardMaterial({
+        color: 0x233b24,
+        roughness: 0.9,
+        metalness: 0.02,
+        envMapIntensity: 0.3
+      }),
+      new THREE.MeshStandardMaterial({
+        color: 0x1b2f1d,
+        roughness: 0.92,
+        metalness: 0.02,
+        envMapIntensity: 0.3
+      })
     ];
 
     this.lampMat = new THREE.MeshStandardMaterial({
-      color: 0xfff6dd,
-      emissive: 0xffd584,
+      color: 0xfff0cc,
+      emissive: 0xffcb78,
       emissiveIntensity: 1.9,
       roughness: 0.2
     });
     this.beaconMat = new THREE.MeshStandardMaterial({
-      color: 0xff453a,
-      emissive: 0xff2d20,
-      emissiveIntensity: 2.6,
+      color: 0xff3b30,
+      emissive: 0xff261b,
+      emissiveIntensity: 2.2,
       roughness: 0.18
     });
     this.headlightMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xfff3d1,
-      emissiveIntensity: 2.5,
+      color: 0xfff3d4,
+      emissive: 0xffd78c,
+      emissiveIntensity: 2.0,
       roughness: 0.15
     });
     this.taillightMat = new THREE.MeshStandardMaterial({
-      color: 0xff3b30,
-      emissive: 0xe61c1c,
-      emissiveIntensity: 2.2,
+      color: 0xe63229,
+      emissive: 0xd91a1a,
+      emissiveIntensity: 1.9,
       roughness: 0.2
     });
     this.vehicleGlassMat = new THREE.MeshStandardMaterial({
-      color: 0x0d1826,
+      color: 0x0b0f14,
       roughness: 0.08,
-      metalness: 0.92,
-      envMapIntensity: 1.75
+      metalness: 0.85,
+      envMapIntensity: 1.05
     });
     this.wheelMat = new THREE.MeshStandardMaterial({
-      color: 0x171b22,
+      color: 0x12151a,
       roughness: 0.88,
       metalness: 0.08
     });
     this.taxiPaintMat = new THREE.MeshStandardMaterial({
-      color: 0xf7b500,
-      roughness: 0.24,
-      metalness: 0.58,
-      envMapIntensity: 1.35
+      color: 0xe6a600,
+      roughness: 0.3,
+      metalness: 0.48,
+      envMapIntensity: 0.8
     });
     this.taxiSignMat = new THREE.MeshStandardMaterial({
-      color: 0xfff3b0,
-      emissive: 0xffd147,
-      emissiveIntensity: 1.8,
+      color: 0xffeba0,
+      emissive: 0xffc83d,
+      emissiveIntensity: 1.7,
       roughness: 0.2
     });
+    this.vanWhiteMat = new THREE.MeshStandardMaterial({
+      color: 0xcfd6de,
+      roughness: 0.42,
+      metalness: 0.22,
+      envMapIntensity: 0.65
+    });
     this.busRedMat = new THREE.MeshStandardMaterial({
-      color: 0xd92626,
-      roughness: 0.28,
-      metalness: 0.45,
-      envMapIntensity: 1.25
+      color: 0xb81d1d,
+      roughness: 0.34,
+      metalness: 0.38,
+      envMapIntensity: 0.75
     });
     this.sedanMats = [
-      new THREE.MeshStandardMaterial({ color: 0xe5e9f0, roughness: 0.24, metalness: 0.65, envMapIntensity: 1.4 }),
-      new THREE.MeshStandardMaterial({ color: 0x2c384a, roughness: 0.22, metalness: 0.72, envMapIntensity: 1.4 }),
-      new THREE.MeshStandardMaterial({ color: 0x1d6fa5, roughness: 0.26, metalness: 0.62, envMapIntensity: 1.35 })
+      new THREE.MeshStandardMaterial({ color: 0x263140, roughness: 0.28, metalness: 0.65, envMapIntensity: 0.85 }),
+      new THREE.MeshStandardMaterial({ color: 0x1a2029, roughness: 0.26, metalness: 0.68, envMapIntensity: 0.85 }),
+      new THREE.MeshStandardMaterial({ color: 0x1d4d6e, roughness: 0.3, metalness: 0.58, envMapIntensity: 0.8 })
     ];
 
     this.buildAvenueAndCity();
@@ -238,20 +268,27 @@ export class CityScenery {
 
   private addStreetTree(parent: THREE.Group, x: number, z: number, variant: number): void {
     const tree = new THREE.Group();
-    tree.position.set(x, AVENUE_Y + 0.34, z);
+    tree.position.set(x, AVENUE_Y + 0.36, z);
+
+    const planter = new THREE.Mesh(this.planterGeo, this.sidewalkMat);
+    planter.position.y = 0.21;
+    tree.add(planter);
 
     const trunk = new THREE.Mesh(this.trunkGeo, this.trunkMat);
-    trunk.position.y = 1.25;
+    trunk.position.y = 0.92;
     tree.add(trunk);
 
+    // Subtle low-profile dark sidewalk foliage strictly on lower avenue (top stays below y = -5.2)
     const leafMat = this.foliageMats[variant % this.foliageMats.length];
-    const crown = new THREE.Mesh(this.canopyMainGeo, leafMat);
-    crown.position.set(0, 3.05, 0);
-    crown.scale.set(1.0, 0.92, 1.0);
+    const crown = new THREE.Mesh(this.foliageClusterGeo, leafMat);
+    crown.position.set(0, 1.82, 0);
+    crown.scale.set(1.05, 0.86, 0.95);
+    crown.rotation.set(variant * 0.6, variant * 1.1, 0.2);
     tree.add(crown);
 
-    const sideCrown = new THREE.Mesh(this.canopySubGeo, this.foliageMats[(variant + 1) % 2]);
-    sideCrown.position.set(variant % 2 === 0 ? 0.65 : -0.65, 2.65, 0.4);
+    const sideCrown = new THREE.Mesh(this.foliageSubGeo, this.foliageMats[(variant + 1) % 2]);
+    sideCrown.position.set(variant % 2 === 0 ? 0.36 : -0.36, 1.58, 0.24);
+    sideCrown.rotation.set(0.3, variant * 0.8, 0.4);
     tree.add(sideCrown);
 
     parent.add(tree);
@@ -281,64 +318,63 @@ export class CityScenery {
   }
 
   private buildAvenueAndCity(): void {
-    const roadGeo = new THREE.PlaneGeometry(24, BLOCK_LENGTH);
+    const roadGeo = new THREE.PlaneGeometry(21.6, BLOCK_LENGTH);
     roadGeo.rotateX(-Math.PI / 2);
 
-    const sidewalkGeo = new THREE.BoxGeometry(6.2, 0.36, BLOCK_LENGTH);
+    const sidewalkGeo = new THREE.BoxGeometry(3.8, 0.36, BLOCK_LENGTH);
 
     for (let i = 0; i < BLOCK_COUNT; i++) {
-      // Sunlit lower avenue segment (y = -8)
+      // Dark wet lower avenue segment (y = -8)
       const roadSeg = new THREE.Group();
       const road = new THREE.Mesh(roadGeo, this.roadMat);
       road.position.y = AVENUE_Y;
       road.receiveShadow = true;
       roadSeg.add(road);
 
-      // Sidewalks, modern streetlights & urban street trees
+      // Sidewalks, warm streetlights & subtle dark lower-sidewalk trees
       for (const side of [-1, 1] as const) {
         const walk = new THREE.Mesh(sidewalkGeo, this.sidewalkMat);
-        walk.position.set(side * 15.0, AVENUE_Y + 0.18, 0);
+        walk.position.set(side * 12.1, AVENUE_Y + 0.18, 0);
         walk.receiveShadow = true;
         roadSeg.add(walk);
 
         for (const zOff of [-9, 7]) {
           const pole = new THREE.Mesh(this.poleGeo, this.darkMetalMat);
-          pole.position.set(side * 12.2, AVENUE_Y + 3.1, zOff);
+          pole.position.set(side * 10.9, AVENUE_Y + 2.7, zOff);
           roadSeg.add(pole);
 
           const arm = new THREE.Mesh(this.armGeo, this.darkMetalMat);
-          arm.position.set(side * 11.45, AVENUE_Y + 6.1, zOff);
+          arm.position.set(side * 10.2, AVENUE_Y + 5.3, zOff);
           roadSeg.add(arm);
 
           const lamp = new THREE.Mesh(this.lampGeo, this.lampMat);
-          lamp.position.set(side * 10.75, AVENUE_Y + 6.0, zOff);
+          lamp.position.set(side * 9.55, AVENUE_Y + 5.22, zOff);
           roadSeg.add(lamp);
         }
 
-        // Stylized avenue street trees flanking the sidewalks
-        this.addStreetTree(roadSeg, side * 13.8, -1, i + (side > 0 ? 1 : 0));
-        this.addStreetTree(roadSeg, side * 13.9, 13, i + 2);
+        // Subtle dark foliage planters strictly along lower avenue sidewalks
+        this.addStreetTree(roadSeg, side * 12.1, -1, i + (side > 0 ? 1 : 0));
       }
 
       this.roadSegments.push(roadSeg);
       this.group.add(roadSeg);
 
-      // Photorealistic 3-style metropolitan skyscraper blocks
+      // Compact Manhattan/Chicago urban canyon skyscrapers flanking the viaduct
       const block = new THREE.Group();
       for (const side of [-1, 1] as const) {
         const styleA = (i + (side > 0 ? 1 : 0)) % 3;
         const styleB = (i + (side > 0 ? 2 : 1)) % 3;
 
-        // --- Building 1 (z = -7.5) ---
+        // --- Building 1 (z = -7.5) pulled closer to x = ±13.6 for dense urban canyon ---
         const w1 = 10 + ((i * 3) % 3) * 1.6;
-        const d1 = 13.5;
+        const d1 = 13.8;
         const h1 =
           styleA === 0
-            ? 30 + ((i * 7 + (side > 0 ? 5 : 2)) % 5) * 6.2 // Tall glass tower
+            ? 32 + ((i * 7 + (side > 0 ? 5 : 2)) % 5) * 6.4 // Tall dark glass tower
             : styleA === 1
-              ? 22 + ((i * 5 + (side > 0 ? 3 : 1)) % 4) * 4.5 // Classic brick/stone
-              : 15 + ((i * 3 + (side > 0 ? 2 : 0)) % 3) * 3.5; // Mid-rise detailed rooftop
-        const x1 = side * (16.8 + w1 * 0.5);
+              ? 24 + ((i * 5 + (side > 0 ? 3 : 1)) % 4) * 4.6 // Classic brownstone/stone
+              : 17 + ((i * 3 + (side > 0 ? 2 : 0)) % 3) * 3.6; // Mid-rise detailed rooftop
+        const x1 = side * (13.6 + w1 * 0.5);
         const z1 = -7.5;
         const roofY1 = AVENUE_Y + h1;
 
@@ -410,14 +446,14 @@ export class CityScenery {
 
         // --- Building 2 (z = +8.5) ---
         const w2 = 10.5 + ((i + 1) % 2) * 2.1;
-        const d2 = 13.5;
+        const d2 = 13.8;
         const h2 =
           styleB === 0
-            ? 28 + ((i * 5 + (side > 0 ? 1 : 4)) % 5) * 5.8
+            ? 30 + ((i * 5 + (side > 0 ? 1 : 4)) % 5) * 6.0
             : styleB === 1
-              ? 20 + ((i * 7 + (side > 0 ? 2 : 3)) % 4) * 4.4
-              : 14 + ((i * 5 + (side > 0 ? 3 : 1)) % 3) * 3.2;
-        const x2 = side * (16.8 + w2 * 0.5);
+              ? 22 + ((i * 7 + (side > 0 ? 2 : 3)) % 4) * 4.5
+              : 16 + ((i * 5 + (side > 0 ? 3 : 1)) % 3) * 3.4;
+        const x2 = side * (13.6 + w2 * 0.5);
         const z2 = 8.5;
         const roofY2 = AVENUE_Y + h2;
 
@@ -448,22 +484,22 @@ export class CityScenery {
           block.add(hvac2);
         }
 
-        // Deep background skyline towers for rich parallax & golden horizon reflections
-        const hBg = 42 + ((i * 9 + (side > 0 ? 3 : 7)) % 5) * 7.5;
+        // Deep background skyline towers framing clean blue sky overhead
+        const hBg = 46 + ((i * 9 + (side > 0 ? 3 : 7)) % 5) * 7.8;
         const bgMat = this.glassTowerMats[(i + (side > 0 ? 2 : 0)) % this.glassTowerMats.length];
         const bgTower = new THREE.Mesh(this.unitBoxGeo, bgMat);
         bgTower.scale.set(16, hBg, 25);
-        bgTower.position.set(side * 37, AVENUE_Y + hBg * 0.5, 0);
+        bgTower.position.set(side * 31, AVENUE_Y + hBg * 0.5, 0);
         block.add(bgTower);
 
-        // Giant LED billboards with steel frames & Bloom readability
+        // Giant LED billboards with steel frames & crisp readability (emissiveIntensity 0.85)
         // Block 1 (first visible ahead) prominently showcases KAKA'S EDITION & RUN THE ROOFTOPS
         if ((i + (side > 0 ? 0 : 1)) % 2 === 1 || i === 1) {
           const bbIdx = i === 1 ? (side < 0 ? 0 : 1) : (i * 2 + (side > 0 ? 1 : 0)) % this.billboardMats.length;
           const bbMat = this.billboardMats[bbIdx];
 
-          // Facade-mounted parallel LED board
-          const bx = side * 16.0;
+          // Facade-mounted parallel LED board flush against closer canyon buildings
+          const bx = side * 13.0;
           const by = 5.4 + (i % 3) * 1.8;
           const bz = side > 0 ? -7.5 : 8.5;
 
@@ -479,8 +515,8 @@ export class CityScenery {
 
           // Angled hero billboard turned toward the player camera for crisp readability
           const faceScreen = new THREE.Mesh(this.billboardGeo, bbMat);
-          faceScreen.position.set(side * 12.8, 8.6 + (i % 2) * 1.6, bz + 5.2);
-          faceScreen.rotation.y = side > 0 ? -0.44 : 0.44;
+          faceScreen.position.set(side * 11.2, 8.8 + (i % 2) * 1.6, bz + 5.2);
+          faceScreen.rotation.y = side > 0 ? -0.46 : 0.46;
           block.add(faceScreen);
 
           const faceFrame = new THREE.Mesh(this.unitBoxGeo, this.darkMetalMat);
@@ -535,6 +571,40 @@ export class CityScenery {
     return bus;
   }
 
+  private createVanMesh(direction: 1 | -1): THREE.Group {
+    const van = new THREE.Group();
+
+    const body = new THREE.Mesh(this.vanBodyGeo, this.vanWhiteMat);
+    body.position.y = 1.06;
+    van.add(body);
+
+    const windshield = new THREE.Mesh(this.vanWindshieldGeo, this.vehicleGlassMat);
+    windshield.position.set(0, 1.32, direction > 0 ? 1.88 : -1.88);
+    van.add(windshield);
+
+    for (const wx of [-1.02, 1.02]) {
+      for (const wz of [-1.52, 1.52]) {
+        const wheel = new THREE.Mesh(this.wheelGeo, this.wheelMat);
+        wheel.position.set(wx, 0.34, wz);
+        van.add(wheel);
+      }
+    }
+
+    const frontZ = direction > 0 ? 2.48 : -2.48;
+    const rearZ = -frontZ;
+    for (const lx of [-0.72, 0.72]) {
+      const head = new THREE.Mesh(this.lightGeo, this.headlightMat);
+      head.position.set(lx, 0.68, frontZ);
+      van.add(head);
+
+      const tail = new THREE.Mesh(this.lightGeo, this.taillightMat);
+      tail.position.set(lx, 0.72, rearZ);
+      van.add(tail);
+    }
+
+    return van;
+  }
+
   private createCarMesh(direction: 1 | -1, isTaxi: boolean, paintIdx: number): THREE.Group {
     const car = new THREE.Group();
     const paintMat = isTaxi
@@ -579,25 +649,30 @@ export class CityScenery {
   }
 
   private buildTrafficPool(): void {
-    const laneXs = [-8.6, -5.2, 5.2, 8.6];
+    // 4 avenue lanes clearly visible on both sides below the elevated viaduct
+    const laneXs = [-8.4, -5.6, 5.6, 8.4];
 
     for (let i = 0; i < VEHICLE_POOL_SIZE; i++) {
       const laneIdx = i % laneXs.length;
       const laneX = laneXs[laneIdx];
       const direction: 1 | -1 = laneIdx < 2 ? 1 : -1;
 
-      const isBus = i % 5 === 1;
-      const isTaxi = !isBus && i % 2 === 0;
+      const slot = i % 5;
+      const isBus = slot === 1;
+      const isVan = slot === 3;
+      const isTaxi = slot === 0 || slot === 2;
       const vehicleGroup = isBus
         ? this.createBusMesh(direction)
-        : this.createCarMesh(direction, isTaxi, i);
+        : isVan
+          ? this.createVanMesh(direction)
+          : this.createCarMesh(direction, isTaxi, i);
 
       this.group.add(vehicleGroup);
       this.vehicles.push({
         group: vehicleGroup,
         laneX,
         direction,
-        cruisingSpeed: isBus ? 8.5 + (i % 3) * 1.4 : 10.5 + (i % 4) * 2.6
+        cruisingSpeed: isBus ? 8.5 + (i % 3) * 1.4 : isVan ? 9.6 + (i % 3) * 1.5 : 10.5 + (i % 4) * 2.6
       });
     }
   }
