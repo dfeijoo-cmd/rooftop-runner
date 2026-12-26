@@ -48,7 +48,7 @@ jobs:
           cd android && ./gradlew assembleRelease
 
       - name: Copy APK for direct download
-        run: cp android/app/build/outputs/apk/release/app-release.apk rooftop-surfers-kakas-edition.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk surfers-kakas-edition.apk
 
       - name: Update latest tag
         run: |
@@ -61,12 +61,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "Rooftop Surfers Kaka's edition (APK)"
+          name: "Surfers Kaka's Edition (APK)"
           make_latest: true
-          files: rooftop-surfers-kakas-edition.apk
+          files: surfers-kakas-edition.apk
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rooftop-surfers-kakas-edition-apk
-          path: rooftop-surfers-kakas-edition.apk
+          name: surfers-kakas-edition-apk
+          path: surfers-kakas-edition.apk

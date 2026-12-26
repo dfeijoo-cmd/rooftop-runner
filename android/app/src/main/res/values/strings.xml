@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Rooftop Surfers Kaka\'s edition</string>
-    <string name="title_activity_main">Rooftop Surfers Kaka\'s edition</string>
+    <string name="app_name">Surfers Kaka\'s Edition</string>
+    <string name="title_activity_main">Surfers Kaka\'s Edition</string>
     <string name="package_name">com.dfeijoo.rooftoprunner</string>
     <string name="custom_url_scheme">com.dfeijoo.rooftoprunner</string>
 </resources>

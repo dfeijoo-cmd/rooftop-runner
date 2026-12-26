@@ -53,8 +53,8 @@ const BILLBOARD_DEFS = [
   },
   {
     id: 'rooftop_surfers',
-    title: 'ROOFTOP SURFERS',
-    sub: "KAKA'S EDITION",
+    title: "SURFERS KAKA'S EDITION",
+    sub: '',
     accentA: '#f5b82e',
     accentB: '#e63917',
     bgA: '#0b0508',
@@ -2969,13 +2969,16 @@ export class TextureFactory {
         ctx.font = '900 44px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
         ctx.fillText(def.sub, w / 2, 362, 560);
       } else {
-        // VISCA EL BARÇA, ROOFTOP SURFERS, FORÇA BARÇA
-        ctx.fillStyle = def.accentA;
-        ctx.font = '900 38px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-        ctx.fillText(def.sub, w / 2, 134, w - 120);
+        // VISCA EL BARÇA, SURFERS KAKA'S EDITION, FORÇA BARÇA
+        if (def.sub) {
+          ctx.fillStyle = def.accentA;
+          ctx.font = '900 38px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+          ctx.fillText(def.sub, w / 2, 134, w - 120);
+        }
 
         ctx.save();
-        ctx.font = '900 100px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        const titleFontPx = def.id === 'rooftop_surfers' ? 68 : 100;
+        ctx.font = `900 ${titleFontPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
         ctx.shadowColor = def.accentB;
         ctx.shadowBlur = isEmissive ? 12 : 6;
         if (def.id === 'visca_barca' || def.id === 'camp_nou') {

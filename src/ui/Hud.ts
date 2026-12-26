@@ -1412,7 +1412,7 @@ export class Hud {
 
     this.root.append(this.topStack, this.toastLayer, this.calloutLayer);
 
-    // Start overlay (READY) — ROOFTOP SURFERS + giant diagonal KAKA'S EDITION + Los Kaka's selector + passive
+    // Start overlay (READY) — SURFERS + giant diagonal KAKA'S EDITION + Los Kaka's selector + passive
     this.startModal = document.createElement('div');
     this.startModal.className = 'hud-modal-backdrop start-mode';
 
@@ -1426,7 +1426,7 @@ export class Hud {
 
     this.startModal.innerHTML = `
       <header class="hud-start-header">
-        <h1 class="hud-surfers-title">ROOFTOP SURFERS</h1>
+        <h1 class="hud-surfers-title">SURFERS</h1>
         <div class="hud-surfers-rule" aria-hidden="true"></div>
       </header>
       <div class="hud-kaka-center" aria-label="Kaka's Edition">
@@ -1481,7 +1481,7 @@ export class Hud {
     this.pauseModal.className = 'hud-modal-backdrop hidden';
     this.pauseModal.innerHTML = `
       <div class="hud-card" role="dialog" aria-modal="true" aria-label="Pausa">
-        <p class="hud-subtitle" style="margin-bottom: 6px; font-size: 11px; letter-spacing: 0.1em;">Rooftop Surfers — Kaka's edition</p>
+        <p class="hud-subtitle" style="margin-bottom: 6px; font-size: 11px; letter-spacing: 0.1em;">Surfers Kaka's Edition</p>
         <h2 class="hud-modal-title">En pausa</h2>
         <div class="hud-actions">
           <button id="hud-resume-btn" type="button" class="hud-btn hud-btn-primary">Continuar</button>
@@ -1508,7 +1508,7 @@ export class Hud {
     this.gameOverModal.className = 'hud-modal-backdrop hidden';
     this.gameOverModal.innerHTML = `
       <div class="hud-card" role="dialog" aria-modal="true" aria-label="Fin de la partida">
-        <p class="hud-subtitle" style="margin-bottom: 4px; font-size: 11px; letter-spacing: 0.1em;">Rooftop Surfers — Kaka's edition</p>
+        <p class="hud-subtitle" style="margin-bottom: 4px; font-size: 11px; letter-spacing: 0.1em;">Surfers Kaka's Edition</p>
         <div class="hud-washed-hero">
           <h2 class="hud-washed-title">WASHED 💀</h2>
           <p id="hud-go-washed-sub" class="hud-washed-sub">KITO QUEDÓ WASHED 💀</p>
@@ -1556,7 +1556,7 @@ export class Hud {
     this.loadingOverlay.setAttribute('aria-live', 'polite');
     this.loadingOverlay.innerHTML = `
       <div class="hud-loading-card">
-        <h2 class="hud-loading-title">CARGANDO LOS KAKA'S...</h2>
+        <h2 class="hud-loading-title">Surfers Kaka's Edition</h2>
         <div class="hud-loading-rule" aria-hidden="true"></div>
         <div class="hud-loading-bar-wrap">
           <div class="hud-loading-bar-track">
