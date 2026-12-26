@@ -487,12 +487,13 @@ export class Engine {
 
   /**
    * Loads the offline CC0 photographic HDRI (./assets/env/sky.hdr) via RGBELoader
-   * + PMREMGenerator and checks for optional offline GLB models (runner/train/car)
-   * without blocking initial render or breaking fallbacks.
+   * + PMREMGenerator, the Mixamo FBX mocap runner bundle, and checks for optional
+   * offline GLB models (runner/train/car) without blocking initial render or breaking fallbacks.
    */
   private async loadRealAssetsAsync(): Promise<void> {
-    const [hdrTexture, optionalModels] = await Promise.all([
+    const [hdrTexture, mixamoRunner, optionalModels] = await Promise.all([
       this.assets.loadHdrEnvironment(DEFAULT_SKY_HDR_PATH),
+      this.assets.loadMixamoRunner(),
       this.assets.loadOptionalModels()
     ]);
 
@@ -524,7 +525,8 @@ export class Engine {
       this.renderer.toneMappingExposure = 0.82;
     }
 
-    if (optionalModels.runner) {
+    const fbxAttached = mixamoRunner ? this.player.attachFbxRunner(mixamoRunner) : false;
+    if (!fbxAttached && optionalModels.runner) {
       this.player.attachGltfModel(optionalModels.runner);
     }
     if (optionalModels.train) {

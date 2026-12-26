@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { MixamoRunnerAssets } from './AssetLoader';
 import { TextureFactory } from './TextureFactory';
 
 export const LANE_WIDTH = 2.6;
@@ -194,6 +195,234 @@ function enableShadows(obj: THREE.Object3D): void {
   });
 }
 
+function hasRenderableMesh(root: THREE.Object3D): boolean {
+  let found = false;
+  root.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh || (obj as THREE.SkinnedMesh).isSkinnedMesh) {
+      found = true;
+    }
+  });
+  return found;
+}
+
+function normalizeMixamoBoneKey(rawName: string): string {
+  return rawName
+    .replace(/^.*[:/]/, '')
+    .replace(/^mixamorig\d*_?/i, '')
+    .replace(/[^a-z0-9]/gi, '')
+    .toLowerCase();
+}
+
+function buildMixamoBoneMap(root: THREE.Object3D): Map<string, string> {
+  const map = new Map<string, string>();
+  root.traverse((obj) => {
+    if (!obj.name) return;
+    if ((obj as THREE.Bone).isBone || obj.type === 'Bone' || /mixamorig|hips|spine/i.test(obj.name)) {
+      const key = normalizeMixamoBoneKey(obj.name);
+      if (key && !map.has(key)) {
+        map.set(key, obj.name);
+      }
+    }
+  });
+  return map;
+}
+
+function findMixamoBackBone(root: THREE.Object3D): THREE.Object3D | null {
+  const candidates = new Map<string, THREE.Object3D>();
+  root.traverse((obj) => {
+    if (!obj.name) return;
+    const key = normalizeMixamoBoneKey(obj.name);
+    if (key === 'spine2' || key === 'spine1' || key === 'spine') {
+      if (!candidates.has(key)) {
+        candidates.set(key, obj);
+      }
+    }
+  });
+  return candidates.get('spine2') ?? candidates.get('spine1') ?? candidates.get('spine') ?? null;
+}
+
+function sanitizeMixamoClip(
+  sourceClip: THREE.AnimationClip,
+  targetName: string,
+  boneMap: Map<string, string>
+): THREE.AnimationClip {
+  const clip = sourceClip.clone();
+  clip.name = targetName;
+
+  for (const track of clip.tracks) {
+    const dotIdx = track.name.lastIndexOf('.');
+    if (dotIdx <= 0) continue;
+
+    const rawNodeName = track.name.slice(0, dotIdx);
+    const propertyName = track.name.slice(dotIdx + 1);
+    const boneKey = normalizeMixamoBoneKey(rawNodeName);
+
+    // Remap Mixamo prefixes (e.g. mixamorig9Hips <-> mixamorigHips) to match the active skeleton
+    const actualNodeName = boneMap.get(boneKey);
+    if (actualNodeName && actualNodeName !== rawNodeName) {
+      track.name = `${actualNodeName}.${propertyName}`;
+    }
+
+    // Lock Hips horizontal X/Z displacement so non-"In Place" clips never leave the lane
+    if (boneKey === 'hips' && propertyName.toLowerCase() === 'position') {
+      const values = track.values;
+      if (values.length >= 3) {
+        const baseX = values[0];
+        const baseZ = values[2];
+        for (let i = 0; i < values.length; i += 3) {
+          values[i] = baseX;
+          values[i + 2] = baseZ;
+        }
+      }
+    }
+  }
+
+  return clip;
+}
+
+function convertFbxMaterialToPbr(material: THREE.Material): THREE.Material {
+  const asAny = material as THREE.MeshPhongMaterial & THREE.MeshStandardMaterial;
+
+  if (material instanceof THREE.MeshPhongMaterial || material instanceof THREE.MeshLambertMaterial) {
+    const map = asAny.map ?? null;
+    if (map) {
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.needsUpdate = true;
+    }
+    const normalMap = material instanceof THREE.MeshPhongMaterial ? asAny.normalMap ?? null : null;
+    const pbr = new THREE.MeshStandardMaterial({
+      name: material.name,
+      color: asAny.color ? asAny.color.clone() : new THREE.Color(0xffffff),
+      map,
+      normalMap,
+      normalScale:
+        material instanceof THREE.MeshPhongMaterial && asAny.normalScale
+          ? asAny.normalScale.clone()
+          : new THREE.Vector2(1, 1),
+      roughness: 0.72,
+      metalness: 0.05,
+      envMapIntensity: 0.45,
+      transparent: material.transparent,
+      opacity: material.opacity,
+      alphaTest: material.alphaTest,
+      side: material.side
+    });
+    material.dispose();
+    return pbr;
+  }
+
+  if (material instanceof THREE.MeshStandardMaterial) {
+    if (material.map) {
+      material.map.colorSpace = THREE.SRGBColorSpace;
+      material.map.needsUpdate = true;
+    }
+    material.roughness = 0.72;
+    material.metalness = 0.05;
+    material.envMapIntensity = 0.45;
+    material.needsUpdate = true;
+  }
+
+  return material;
+}
+
+function createDorsalPlateTexture(profile: KakaCharacterProfile): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 384;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Compact rounded blaugrana dorsal plate with subtle gold border
+    const padX = 24;
+    const padY = 20;
+    const w = canvas.width - padX * 2;
+    const h = canvas.height - padY * 2;
+    const r = 34;
+
+    const drawRoundedRect = () => {
+      ctx.beginPath();
+      ctx.moveTo(padX + r, padY);
+      ctx.lineTo(padX + w - r, padY);
+      ctx.quadraticCurveTo(padX + w, padY, padX + w, padY + r);
+      ctx.lineTo(padX + w, padY + h - r);
+      ctx.quadraticCurveTo(padX + w, padY + h, padX + w - r, padY + h);
+      ctx.lineTo(padX + r, padY + h);
+      ctx.quadraticCurveTo(padX, padY + h, padX, padY + h - r);
+      ctx.lineTo(padX, padY + r);
+      ctx.quadraticCurveTo(padX, padY, padX + r, padY);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    drawRoundedRect();
+    ctx.clip();
+
+    // Blaugrana vertical stripes matching FC Barcelona / Los Kaka's identity
+    const stripes = 5;
+    const stripeW = w / stripes;
+    for (let i = 0; i < stripes; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(0, 62, 130, 0.88)' : 'rgba(155, 16, 48, 0.88)';
+      ctx.fillRect(padX + i * stripeW, padY, stripeW + 1, h);
+    }
+
+    // Subtle dark vignette for crisp white text contrast
+    const grad = ctx.createLinearGradient(0, padY, 0, padY + h);
+    grad.addColorStop(0, 'rgba(8, 12, 22, 0.35)');
+    grad.addColorStop(0.5, 'rgba(8, 12, 22, 0.12)');
+    grad.addColorStop(1, 'rgba(8, 12, 22, 0.38)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(padX, padY, w, h);
+    ctx.restore();
+
+    // Crisp gold outer trim
+    drawRoundedRect();
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#edbb00';
+    ctx.stroke();
+
+    // Inner dark hairline for extra sharpness
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
+    ctx.stroke();
+
+    // Team header
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '900 30px "Arial Black", Impact, sans-serif';
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#080b12';
+    ctx.strokeText("LOS KAKA'S", canvas.width / 2, padY + 46);
+    ctx.fillStyle = '#ffd54a';
+    ctx.fillText("LOS KAKA'S", canvas.width / 2, padY + 46);
+
+    // Player name (large white with bold black outline)
+    ctx.font = '900 72px "Arial Black", Impact, sans-serif';
+    ctx.lineWidth = 14;
+    ctx.strokeStyle = '#05070c';
+    ctx.lineJoin = 'round';
+    ctx.strokeText(profile.name, canvas.width / 2, padY + 122);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(profile.name, canvas.width / 2, padY + 122);
+
+    // Player dorsal number (#10 / #7 / #9 / #8 / #11)
+    const dorsalText = `#${profile.number}`;
+    ctx.font = '900 156px "Arial Black", Impact, sans-serif';
+    ctx.lineWidth = 22;
+    ctx.strokeStyle = '#05070c';
+    ctx.strokeText(dorsalText, canvas.width / 2, padY + 252);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(dorsalText, canvas.width / 2, padY + 252);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function createLatheFromRadii(
   pairs: readonly [number, number][],
   segments = 24,
@@ -245,8 +474,14 @@ export class Player {
   private readonly jetpackFlames: THREE.Mesh[] = [];
   private readonly superJumpRings: THREE.Mesh[] = [];
 
-  // Optional rigged runner.glb model + AnimationMixer (falls back to HD Los Kaka's runner)
+  // Optional rigged runner.glb or Mixamo FBX model + AnimationMixer (falls back to HD Los Kaka's runner)
   private gltfRoot: THREE.Group | null = null;
+  private fbxRoot: THREE.Group | null = null;
+  private dorsalPlate: THREE.Mesh | null = null;
+  private dorsalPlateMat: THREE.MeshStandardMaterial | null = null;
+  private dorsalPlateTex: THREE.CanvasTexture | null = null;
+  private usingFbxRunner = false;
+  private rollClipDuration = SLIDE_DURATION;
   private mixer: THREE.AnimationMixer | null = null;
   private gltfActions: Partial<Record<'Run' | 'Jump' | 'Roll' | 'Idle', THREE.AnimationAction>> = {};
   private activeClipName: 'Run' | 'Jump' | 'Roll' | 'Idle' | null = null;
@@ -1051,8 +1286,213 @@ export class Player {
     this.trimMat.color.setHex(profile.trimColor);
     this.sneakerAccentMat.color.setHex(profile.sneakerAccent);
 
+    this.updateDorsalPlateTexture(profile);
+
     // Trigger lively showcase pulse when switching characters on the title screen
     this.selectionPulse = 1.0;
+  }
+
+  public hasExternalRunner(): boolean {
+    return this.usingFbxRunner || this.gltfRoot !== null;
+  }
+
+  private updateDorsalPlateTexture(profile: KakaCharacterProfile): void {
+    if (!this.dorsalPlateMat) return;
+    const nextTex = createDorsalPlateTexture(profile);
+    if (this.dorsalPlateTex) {
+      this.dorsalPlateTex.dispose();
+    }
+    this.dorsalPlateTex = nextTex;
+    this.dorsalPlateMat.map = nextTex;
+    this.dorsalPlateMat.needsUpdate = true;
+  }
+
+  private clearExternalRunner(): void {
+    if (this.gltfRoot) {
+      this.bodyRoot.remove(this.gltfRoot);
+      this.gltfRoot = null;
+    }
+    if (this.fbxRoot) {
+      this.bodyRoot.remove(this.fbxRoot);
+      this.fbxRoot = null;
+    }
+    if (this.dorsalPlate) {
+      this.dorsalPlate.parent?.remove(this.dorsalPlate);
+      this.dorsalPlate.geometry.dispose();
+      this.dorsalPlate = null;
+    }
+    if (this.dorsalPlateMat) {
+      this.dorsalPlateMat.dispose();
+      this.dorsalPlateMat = null;
+    }
+    if (this.dorsalPlateTex) {
+      this.dorsalPlateTex.dispose();
+      this.dorsalPlateTex = null;
+    }
+    if (this.mixer) {
+      this.mixer.stopAllAction();
+      this.mixer = null;
+    }
+    this.gltfActions = {};
+    this.activeClipName = null;
+    this.usingFbxRunner = false;
+    this.rollClipDuration = SLIDE_DURATION;
+  }
+
+  /**
+   * Attaches a real Mixamo FBX runner with mocap animations (run/jump/roll),
+   * calibrated to 1.82 m height facing -Z, HDRI-safe PBR materials, root-motion
+   * X/Z lock, and a live Los Kaka's dorsal plate anchored to Spine2.
+   * Returns false (and keeps the procedural runner visible) if the FBX contains
+   * no renderable mesh (e.g. exported from Mixamo as "Without Skin").
+   */
+  public attachFbxRunner(data: MixamoRunnerAssets): boolean {
+    if (!hasRenderableMesh(data.model)) {
+      console.warn(
+        '[Player] Mixamo FBX files contain skeleton/mocap only ("Without Skin", 0 meshes). Keeping procedural runner visible until a "With Skin" FBX is provided.'
+      );
+      return false;
+    }
+
+    this.clearExternalRunner();
+
+    const model = data.model;
+
+    // c) Safe SkinnedMesh settings + d) Convert Phong/Lambert FBX materials to HDRI PBR
+    model.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh || (obj as THREE.SkinnedMesh).isSkinnedMesh) {
+        const mesh = obj as THREE.Mesh;
+        mesh.frustumCulled = false;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+
+        if (Array.isArray(mesh.material)) {
+          mesh.material = mesh.material.map((m) => convertFbxMaterialToPbr(m));
+        } else if (mesh.material) {
+          mesh.material = convertFbxMaterialToPbr(mesh.material);
+        }
+      }
+    });
+
+    // a) Auto-scale to exact 1.82 m height, b) orient facing -Z (back to chase camera), feet at y = 0
+    const wrapper = new THREE.Group();
+    model.rotation.y = Math.PI;
+    wrapper.add(model);
+    wrapper.updateMatrixWorld(true);
+
+    const box = new THREE.Box3().setFromObject(model);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+
+    if (size.y > 0.001) {
+      const targetHeight = 1.82;
+      const scale = targetHeight / size.y;
+      model.scale.multiplyScalar(scale);
+      wrapper.updateMatrixWorld(true);
+
+      box.setFromObject(model);
+      box.getCenter(center);
+      model.position.x -= center.x;
+      model.position.z -= center.z;
+      model.position.y -= box.min.y;
+      wrapper.updateMatrixWorld(true);
+    }
+
+    // f) Los Kaka's dorsal plate anchored to upper back bone (Spine2 / root fallback)
+    const profile = this.getProfile();
+    const dorsalTex = createDorsalPlateTexture(profile);
+    const dorsalMat = new THREE.MeshStandardMaterial({
+      map: dorsalTex,
+      roughness: 0.68,
+      metalness: 0.04,
+      envMapIntensity: 0.35,
+      transparent: true,
+      alphaTest: 0.12,
+      side: THREE.FrontSide
+    });
+    const dorsalGeo = new THREE.PlaneGeometry(0.36, 0.27);
+    const dorsalMesh = new THREE.Mesh(dorsalGeo, dorsalMat);
+    dorsalMesh.name = 'los_kakas_dorsal';
+    dorsalMesh.frustumCulled = false;
+    dorsalMesh.castShadow = false;
+    dorsalMesh.receiveShadow = false;
+
+    const backBone = findMixamoBackBone(model);
+    if (backBone) {
+      backBone.updateWorldMatrix(true, false);
+      const boneWorldPos = new THREE.Vector3();
+      const boneWorldQuat = new THREE.Quaternion();
+      const boneWorldScale = new THREE.Vector3();
+      backBone.matrixWorld.decompose(boneWorldPos, boneWorldQuat, boneWorldScale);
+
+      // Place cleanly behind the upper back in world meters, facing +Z toward chase camera
+      const targetLocalPos = new THREE.Vector3(
+        boneWorldPos.x,
+        boneWorldPos.y + 0.03,
+        boneWorldPos.z + 0.165
+      );
+      backBone.worldToLocal(targetLocalPos);
+
+      dorsalMesh.position.copy(targetLocalPos);
+      dorsalMesh.quaternion.copy(boneWorldQuat).invert();
+      dorsalMesh.scale.set(
+        1 / Math.max(Math.abs(boneWorldScale.x), 0.0001),
+        1 / Math.max(Math.abs(boneWorldScale.y), 0.0001),
+        1 / Math.max(Math.abs(boneWorldScale.z), 0.0001)
+      );
+      backBone.add(dorsalMesh);
+    } else {
+      dorsalMesh.position.set(0, 1.24, 0.18);
+      wrapper.add(dorsalMesh);
+    }
+
+    this.dorsalPlate = dorsalMesh;
+    this.dorsalPlateMat = dorsalMat;
+    this.dorsalPlateTex = dorsalTex;
+    this.fbxRoot = wrapper;
+    this.usingFbxRunner = true;
+    this.pelvisGroup.visible = false;
+    this.bodyRoot.add(wrapper);
+
+    // e) Clean Mixamo AnimationMixer with Hips X/Z root-motion lock & bone prefix mapping
+    const boneMap = buildMixamoBoneMap(model);
+    const mixer = new THREE.AnimationMixer(model);
+    this.mixer = mixer;
+
+    const rawRun = data.clips.run ?? data.clips.jump ?? data.clips.roll;
+    if (rawRun) {
+      const runClip = sanitizeMixamoClip(rawRun, 'Run', boneMap);
+      const runAction = mixer.clipAction(runClip);
+      runAction.setLoop(THREE.LoopRepeat, Infinity);
+      this.gltfActions.Run = runAction;
+
+      // Distinct cloned Idle clip paused at athletic frame for READY state
+      const idleClip = runClip.clone();
+      idleClip.name = 'Idle';
+      const idleAction = mixer.clipAction(idleClip);
+      idleAction.setLoop(THREE.LoopRepeat, Infinity);
+      this.gltfActions.Idle = idleAction;
+    }
+    if (data.clips.jump) {
+      const jumpClip = sanitizeMixamoClip(data.clips.jump, 'Jump', boneMap);
+      const jumpAction = mixer.clipAction(jumpClip);
+      jumpAction.setLoop(THREE.LoopOnce, 1);
+      jumpAction.clampWhenFinished = true;
+      this.gltfActions.Jump = jumpAction;
+    }
+    if (data.clips.roll) {
+      const rollClip = sanitizeMixamoClip(data.clips.roll, 'Roll', boneMap);
+      this.rollClipDuration = Math.max(0.25, rollClip.duration);
+      const rollAction = mixer.clipAction(rollClip);
+      rollAction.setLoop(THREE.LoopOnce, 1);
+      rollAction.clampWhenFinished = true;
+      this.gltfActions.Roll = rollAction;
+    }
+
+    this.playGltfClip('Idle', 0);
+    mixer.update(0);
+    return true;
   }
 
   /**
@@ -1061,16 +1501,7 @@ export class Player {
    * runner intact whenever no GLB is supplied.
    */
   public attachGltfModel(gltf: GLTF): void {
-    if (this.gltfRoot) {
-      this.bodyRoot.remove(this.gltfRoot);
-      this.gltfRoot = null;
-    }
-    if (this.mixer) {
-      this.mixer.stopAllAction();
-      this.mixer = null;
-    }
-    this.gltfActions = {};
-    this.activeClipName = null;
+    this.clearExternalRunner();
 
     const modelScene = gltf.scene;
     enableShadows(modelScene);
@@ -1163,16 +1594,21 @@ export class Player {
         ? 'Run'
         : 'Idle';
 
+    const fadeDuration = this.usingFbxRunner ? 0.12 : 0.14;
+
     if (this.activeClipName !== resolvedName) {
       const prev = this.activeClipName ? this.gltfActions[this.activeClipName] : undefined;
-      if (prev && prev !== desired) {
-        prev.fadeOut(0.14);
+      if (prev !== desired) {
+        desired.reset();
+        desired.enabled = true;
+        desired.setEffectiveWeight(1);
+        desired.play();
+        if (prev) {
+          prev.crossFadeTo(desired, fadeDuration, false);
+        } else {
+          desired.fadeIn(fadeDuration);
+        }
       }
-      desired.reset();
-      desired.enabled = true;
-      desired.setEffectiveWeight(1);
-      desired.fadeIn(0.14);
-      desired.play();
       this.activeClipName = resolvedName;
     }
 
@@ -1315,8 +1751,8 @@ export class Player {
       }
     }
 
-    if (this.mixer && this.gltfRoot) {
-      // Optional GLB/mocap runner playback (Run / Jump / Roll / Idle)
+    if (this.mixer && (this.fbxRoot || this.gltfRoot)) {
+      // Optional Mixamo FBX / GLB mocap runner playback (Run / Jump / Roll / Idle)
       const targetClip: 'Run' | 'Jump' | 'Roll' | 'Idle' = this.jetpackActive
         ? 'Jump'
         : this.isSliding
@@ -1326,7 +1762,24 @@ export class Player {
             : isRunning
               ? 'Run'
               : 'Idle';
-      const speedScale = targetClip === 'Run' ? THREE.MathUtils.clamp(speed / 16, 0.85, 1.8) : 1;
+
+      let speedScale = 1;
+      if (this.usingFbxRunner) {
+        if (targetClip === 'Run') {
+          const speedRatio = THREE.MathUtils.clamp((speed - 16) / 18, 0, 1);
+          speedScale = THREE.MathUtils.lerp(1.05, 1.45, speedRatio);
+        } else if (targetClip === 'Roll') {
+          speedScale = THREE.MathUtils.clamp(this.rollClipDuration / SLIDE_DURATION, 1.0, 2.2);
+        } else if (targetClip === 'Idle') {
+          // Paused athletic run pose in READY state
+          speedScale = 0;
+        } else if (this.jetpackActive) {
+          speedScale = 0.35;
+        }
+      } else {
+        speedScale = targetClip === 'Run' ? THREE.MathUtils.clamp(speed / 16, 0.85, 1.8) : 1;
+      }
+
       this.playGltfClip(targetClip, speedScale);
 
       const fallbackSlideCompress = this.isSliding && !this.gltfActions.Roll ? 0.62 : 1;
@@ -1578,8 +2031,8 @@ export class Player {
     this.head.rotation.set(0, 0, 0);
     this.shadowMesh.position.set(0, 0.03, 0);
     this.shadowMesh.scale.setScalar(1);
-    if (this.mixer && this.gltfRoot) {
-      this.playGltfClip('Idle', 1);
+    if (this.mixer && (this.fbxRoot || this.gltfRoot)) {
+      this.playGltfClip('Idle', this.usingFbxRunner ? 0 : 1);
     }
   }
 }

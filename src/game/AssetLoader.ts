@@ -1,35 +1,62 @@
 import * as THREE from 'three';
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 
 export type OptionalModelName = 'runner' | 'train' | 'car';
 
+export interface MixamoRunnerAssets {
+  model: THREE.Group;
+  clips: {
+    run?: THREE.AnimationClip;
+    jump?: THREE.AnimationClip;
+    roll?: THREE.AnimationClip;
+  };
+}
+
 export const DEFAULT_SKY_HDR_PATH = './assets/env/sky.hdr';
 export const MODELS_BASE_PATH = './assets/models';
+export const MIXAMO_RUN_FBX_PATH = `${MODELS_BASE_PATH}/runner_run.fbx`;
+export const MIXAMO_JUMP_FBX_PATH = `${MODELS_BASE_PATH}/runner_jump.fbx`;
+export const MIXAMO_ROLL_FBX_PATH = `${MODELS_BASE_PATH}/runner_roll.fbx`;
 
 const GLB_MAGIC_0 = 0x67; // 'g'
 const GLB_MAGIC_1 = 0x6c; // 'l'
 const GLB_MAGIC_2 = 0x54; // 'T'
 const GLB_MAGIC_3 = 0x46; // 'F'
+const FBX_BINARY_MAGIC = 'Kaydara FBX Binary';
+
+function hasRenderableMesh(root: THREE.Object3D): boolean {
+  let found = false;
+  root.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh || (obj as THREE.SkinnedMesh).isSkinnedMesh) {
+      found = true;
+    }
+  });
+  return found;
+}
 
 /**
  * Centralized offline-first asset loader for Rooftop Runner.
- * Loads real photographic HDRI environments (.hdr) via RGBELoader and optional
- * 3D models (.glb) via GLTFLoader with in-memory caching and silent fallbacks
- * when optional GLB files are not bundled in public/assets/models/.
+ * Loads real photographic HDRI environments (.hdr) via RGBELoader, optional
+ * 3D models (.glb) via GLTFLoader, and Mixamo mocap runners (.fbx) via FBXLoader
+ * with in-memory caching and silent fallbacks when files are missing or invalid.
  */
 export class AssetLoader {
   private readonly rgbeLoader: RGBELoader;
   private readonly gltfLoader: GLTFLoader;
+  private readonly fbxLoader: FBXLoader;
 
   private readonly hdrCache = new Map<string, Promise<THREE.DataTexture | null>>();
   private readonly hdrTextures = new Set<THREE.DataTexture>();
   private readonly gltfCache = new Map<string, Promise<GLTF | null>>();
+  private readonly fbxCache = new Map<string, Promise<THREE.Group | null>>();
 
   constructor() {
     this.rgbeLoader = new RGBELoader();
     this.rgbeLoader.setDataType(THREE.HalfFloatType);
     this.gltfLoader = new GLTFLoader();
+    this.fbxLoader = new FBXLoader();
   }
 
   /**
@@ -122,6 +149,89 @@ export class AssetLoader {
   }
 
   /**
+   * Loads an optional FBX file from a relative path, rejecting HTML 404 fallbacks
+   * and non-FBX payloads silently.
+   */
+  public loadOptionalFbx(url: string): Promise<THREE.Group | null> {
+    const cached = this.fbxCache.get(url);
+    if (cached) return cached;
+
+    const promise = (async (): Promise<THREE.Group | null> => {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) {
+          return null;
+        }
+
+        const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+        if (contentType.includes('text/html')) {
+          return null;
+        }
+
+        const buffer = await response.arrayBuffer();
+        if (buffer.byteLength < 64) {
+          return null;
+        }
+
+        const headerText = new TextDecoder('ascii').decode(
+          new Uint8Array(buffer, 0, Math.min(256, buffer.byteLength))
+        );
+        const isBinaryFbx = headerText.startsWith(FBX_BINARY_MAGIC);
+        const isAsciiFbx = headerText.includes('FBXHeaderExtension');
+        if (!isBinaryFbx && !isAsciiFbx) {
+          return null;
+        }
+
+        const slashIdx = url.lastIndexOf('/');
+        const resourcePath = slashIdx >= 0 ? url.slice(0, slashIdx + 1) : './';
+        return this.fbxLoader.parse(buffer, resourcePath);
+      } catch {
+        return null;
+      }
+    })();
+
+    this.fbxCache.set(url, promise);
+    return promise;
+  }
+
+  /**
+   * Loads the Mixamo FBX runner bundle (run, jump, roll) from ./assets/models/.
+   * Prefers whichever FBX contains a renderable SkinnedMesh/Mesh as `model`
+   * (normally runner_run.fbx exported "With Skin"), returning null silently on failure.
+   */
+  public async loadMixamoRunner(): Promise<MixamoRunnerAssets | null> {
+    try {
+      const [runFbx, jumpFbx, rollFbx] = await Promise.all([
+        this.loadOptionalFbx(MIXAMO_RUN_FBX_PATH),
+        this.loadOptionalFbx(MIXAMO_JUMP_FBX_PATH),
+        this.loadOptionalFbx(MIXAMO_ROLL_FBX_PATH)
+      ]);
+
+      const model =
+        (runFbx && hasRenderableMesh(runFbx) ? runFbx : null) ??
+        (jumpFbx && hasRenderableMesh(jumpFbx) ? jumpFbx : null) ??
+        (rollFbx && hasRenderableMesh(rollFbx) ? rollFbx : null) ??
+        runFbx ??
+        jumpFbx ??
+        rollFbx;
+
+      if (!model) {
+        return null;
+      }
+
+      const clips: MixamoRunnerAssets['clips'] = {
+        run: runFbx?.animations[0],
+        jump: jumpFbx?.animations[0],
+        roll: rollFbx?.animations[0]
+      };
+
+      return { model, clips };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Preloads all optional GLB models concurrently without failing if any are missing.
    */
   public async loadOptionalModels(): Promise<{
@@ -144,5 +254,6 @@ export class AssetLoader {
     this.hdrTextures.clear();
     this.hdrCache.clear();
     this.gltfCache.clear();
+    this.fbxCache.clear();
   }
 }
