@@ -158,6 +158,58 @@ export function getCharacterProfile(id: string): KakaCharacterProfile {
   return KAKAS_ROSTER.find((c) => c.id === resolved) ?? KAKAS_ROSTER[0];
 }
 
+interface KakaFbxSkinConfig {
+  readonly tintHex: number;
+  readonly accentHex: number;
+  readonly bodyTintStrength: number;
+  readonly gearTintStrength: number;
+  readonly scaleXZ: number;
+  readonly scaleY: number;
+}
+
+const KAKA_FBX_SKINS: Readonly<Record<KakaCharacterId, KakaFbxSkinConfig>> = {
+  kito: {
+    tintHex: 0x5a8fe0,
+    accentHex: 0xedbb00,
+    bodyTintStrength: 0.34,
+    gearTintStrength: 0.78,
+    scaleXZ: 1.0,
+    scaleY: 1.0
+  },
+  carlos: {
+    tintHex: 0xe84a4a,
+    accentHex: 0xa50044,
+    bodyTintStrength: 0.36,
+    gearTintStrength: 0.8,
+    scaleXZ: 0.98,
+    scaleY: 1.02
+  },
+  miguel: {
+    tintHex: 0xd4527a,
+    accentHex: 0x004d98,
+    bodyTintStrength: 0.36,
+    gearTintStrength: 0.8,
+    scaleXZ: 1.03,
+    scaleY: 1.01
+  },
+  joaquin: {
+    tintHex: 0x66b8e8,
+    accentHex: 0xf5c418,
+    bodyTintStrength: 0.34,
+    gearTintStrength: 0.78,
+    scaleXZ: 0.99,
+    scaleY: 1.03
+  },
+  cartes: {
+    tintHex: 0x7a7e88,
+    accentHex: 0xedbb00,
+    bodyTintStrength: 0.4,
+    gearTintStrength: 0.82,
+    scaleXZ: 1.03,
+    scaleY: 0.98
+  }
+};
+
 export interface PlayerBounds {
   minX: number;
   maxX: number;
@@ -227,18 +279,442 @@ function buildMixamoBoneMap(root: THREE.Object3D): Map<string, string> {
   return map;
 }
 
-function findMixamoBackBone(root: THREE.Object3D): THREE.Object3D | null {
+type FbxMaterialRole = 'skip' | 'gear' | 'body';
+
+interface FbxMaterialEntry {
+  readonly material: THREE.MeshStandardMaterial;
+  readonly baseColor: THREE.Color;
+  readonly role: FbxMaterialRole;
+}
+
+function classifyFbxMaterialRole(materialName: string, meshName: string): FbxMaterialRole {
+  const combined = `${meshName} ${materialName}`.toLowerCase();
+  if (/eyelash|eye\b|eyes|teeth|tongue|mouth|cornea|iris|brow/.test(combined)) {
+    return 'skip';
+  }
+  if (
+    /body1|cloth|shirt|jersey|jacket|hoodie|top|torso|pant|short|outfit|shoe|sneaker|boot|cap|hat|gear/.test(
+      combined
+    )
+  ) {
+    return 'gear';
+  }
+  return 'body';
+}
+
+function findMixamoBoneByKeys(
+  root: THREE.Object3D,
+  keys: readonly string[]
+): THREE.Object3D | null {
   const candidates = new Map<string, THREE.Object3D>();
   root.traverse((obj) => {
     if (!obj.name) return;
     const key = normalizeMixamoBoneKey(obj.name);
-    if (key === 'spine2' || key === 'spine1' || key === 'spine') {
-      if (!candidates.has(key)) {
-        candidates.set(key, obj);
-      }
+    if (keys.includes(key) && !candidates.has(key)) {
+      candidates.set(key, obj);
     }
   });
-  return candidates.get('spine2') ?? candidates.get('spine1') ?? candidates.get('spine') ?? null;
+  for (const k of keys) {
+    const found = candidates.get(k);
+    if (found) return found;
+  }
+  return null;
+}
+
+function findMixamoBackBone(root: THREE.Object3D): THREE.Object3D | null {
+  return findMixamoBoneByKeys(root, ['spine2', 'spine1', 'spine']);
+}
+
+function attachAccessoryToBone(
+  bone: THREE.Object3D | null,
+  fallbackRoot: THREE.Object3D,
+  accessory: THREE.Object3D,
+  worldOffset: THREE.Vector3,
+  fallbackWorldPos: THREE.Vector3,
+  worldQuat?: THREE.Quaternion
+): void {
+  accessory.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) {
+      child.castShadow = false;
+      child.receiveShadow = false;
+      child.frustumCulled = false;
+    }
+  });
+
+  if (bone) {
+    bone.updateWorldMatrix(true, false);
+    const boneWorldPos = new THREE.Vector3();
+    const boneWorldQuat = new THREE.Quaternion();
+    const boneWorldScale = new THREE.Vector3();
+    bone.matrixWorld.decompose(boneWorldPos, boneWorldQuat, boneWorldScale);
+
+    const targetLocalPos = boneWorldPos.clone().add(worldOffset);
+    bone.worldToLocal(targetLocalPos);
+
+    accessory.position.copy(targetLocalPos);
+    accessory.quaternion.copy(boneWorldQuat).invert();
+    if (worldQuat) {
+      accessory.quaternion.multiply(worldQuat);
+    }
+    accessory.scale.set(
+      1 / Math.max(Math.abs(boneWorldScale.x), 0.0001),
+      1 / Math.max(Math.abs(boneWorldScale.y), 0.0001),
+      1 / Math.max(Math.abs(boneWorldScale.z), 0.0001)
+    );
+    bone.add(accessory);
+  } else {
+    accessory.position.copy(fallbackWorldPos);
+    if (worldQuat) {
+      accessory.quaternion.copy(worldQuat);
+    }
+    fallbackRoot.add(accessory);
+  }
+}
+
+function buildHeadbandAccessory(
+  mainColor: number,
+  topStripeColor: number,
+  bottomStripeColor: number,
+  tailColor: number
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'kaka_headband';
+
+  const bandContainer = new THREE.Group();
+  bandContainer.rotation.x = -0.14;
+  group.add(bandContainer);
+
+  const mainMat = new THREE.MeshStandardMaterial({
+    color: mainColor,
+    roughness: 0.78,
+    metalness: 0.06,
+    envMapIntensity: 0.35
+  });
+  const topMat = new THREE.MeshStandardMaterial({
+    color: topStripeColor,
+    roughness: 0.76,
+    metalness: 0.08,
+    envMapIntensity: 0.35
+  });
+  const bottomMat = new THREE.MeshStandardMaterial({
+    color: bottomStripeColor,
+    roughness: 0.76,
+    metalness: 0.08,
+    envMapIntensity: 0.35
+  });
+  const tailMat = new THREE.MeshStandardMaterial({
+    color: tailColor,
+    roughness: 0.82,
+    metalness: 0.04,
+    envMapIntensity: 0.3
+  });
+
+  // Elliptical rings fitted around Ch06's skull (~0.107m X half-width, ~0.104m Z half-depth)
+  const addBandRing = (radius: number, tube: number, y: number, mat: THREE.Material) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 10, 28), mat);
+    ring.rotation.x = Math.PI / 2;
+    ring.scale.set(1.04, 1.07, 1.0);
+    ring.position.set(0, y, 0);
+    bandContainer.add(ring);
+  };
+
+  addBandRing(0.111, 0.015, 0, mainMat);
+  addBandRing(0.11, 0.0085, 0.014, topMat);
+  addBandRing(0.11, 0.0085, -0.014, bottomMat);
+
+  // Knot + trailing ribbons on +Z (rear facing chase camera)
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.019, 10, 8), tailMat);
+  knot.scale.set(1.25, 0.9, 0.8);
+  knot.position.set(0, -0.002, 0.122);
+  bandContainer.add(knot);
+
+  for (const side of [-1, 1] as const) {
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.075, 0.008), side < 0 ? tailMat : bottomMat);
+    tail.position.set(side * 0.017, -0.036, 0.132);
+    tail.rotation.x = 0.35;
+    tail.rotation.z = side * 0.24;
+    bandContainer.add(tail);
+  }
+
+  return group;
+}
+
+function buildCarlosSunglasses(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'kaka_carlos_sunglasses';
+
+  const frameMat = new THREE.MeshStandardMaterial({
+    color: 0x11141a,
+    roughness: 0.32,
+    metalness: 0.35,
+    envMapIntensity: 0.6
+  });
+  const lensMat = new THREE.MeshStandardMaterial({
+    color: 0x151821,
+    roughness: 0.06,
+    metalness: 0.94,
+    emissive: 0x3b0912,
+    emissiveIntensity: 0.28,
+    envMapIntensity: 1.15
+  });
+  const tipMat = new THREE.MeshStandardMaterial({
+    color: 0xe84a4a,
+    roughness: 0.48,
+    metalness: 0.18,
+    envMapIntensity: 0.4
+  });
+
+  // Sporty wraparound brow bar & nose bridge
+  const browBar = new THREE.Mesh(new THREE.BoxGeometry(0.188, 0.014, 0.02), frameMat);
+  browBar.position.set(0, 0.022, -0.012);
+  group.add(browBar);
+
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.012, 0.016), frameMat);
+  bridge.position.set(0, 0.006, -0.022);
+  group.add(bridge);
+
+  for (const side of [-1, 1] as const) {
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.074, 0.044, 0.016), lensMat);
+    lens.position.set(side * 0.05, 0.002, -0.014);
+    lens.rotation.y = -side * 0.16;
+    group.add(lens);
+
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.01), frameMat);
+    rim.position.set(side * 0.05, 0.002, -0.01);
+    rim.rotation.y = -side * 0.16;
+    group.add(rim);
+
+    // Temple arm wrapping straight back toward the ears (+Z)
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.013, 0.128), frameMat);
+    arm.position.set(side * 0.104, 0.01, 0.052);
+    arm.rotation.y = side * 0.08;
+    group.add(arm);
+
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.015, 0.036), tipMat);
+    tip.position.set(side * 0.109, 0.004, 0.122);
+    tip.rotation.x = 0.25;
+    group.add(tip);
+  }
+
+  return group;
+}
+
+function buildMiguelBackwardCap(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'kaka_miguel_cap';
+
+  const granaMat = new THREE.MeshStandardMaterial({
+    color: 0x9e1234,
+    roughness: 0.78,
+    metalness: 0.04,
+    envMapIntensity: 0.35
+  });
+  const blueMat = new THREE.MeshStandardMaterial({
+    color: 0x004d98,
+    roughness: 0.78,
+    metalness: 0.04,
+    envMapIntensity: 0.35
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xedbb00,
+    roughness: 0.42,
+    metalness: 0.45,
+    envMapIntensity: 0.65
+  });
+
+  // Crown dome fitted cleanly over Ch06's upper head
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(0.118, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    granaMat
+  );
+  dome.scale.set(1.03, 0.88, 1.12);
+  dome.position.set(0, -0.004, 0);
+  group.add(dome);
+
+  // Blaugrana base rim wrapping skull
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.114, 0.014, 10, 28), blueMat);
+  rim.rotation.x = Math.PI / 2;
+  rim.scale.set(1.03, 1.12, 1.0);
+  rim.position.set(0, 0.002, 0);
+  group.add(rim);
+
+  // Top cap button
+  const button = new THREE.Mesh(new THREE.SphereGeometry(0.014, 10, 8), goldMat);
+  button.position.set(0, 0.1, 0);
+  group.add(button);
+
+  // Iconic flat/slightly curved urban visor pointing BACKWARD (+Z toward chase camera)
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.014, 0.125), blueMat);
+  visor.position.set(0, -0.002, 0.142);
+  visor.rotation.x = 0.14;
+  group.add(visor);
+
+  const visorTip = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.014, 18, 1, false, -Math.PI / 2, Math.PI), blueMat);
+  visorTip.position.set(0, -0.011, 0.198);
+  visorTip.rotation.x = 0.14;
+  visorTip.scale.set(1.0, 1.0, 0.42);
+  group.add(visorTip);
+
+  // Gold edge trim on backward visor for crisp rear silhouette
+  const visorTrim = new THREE.Mesh(new THREE.BoxGeometry(0.168, 0.008, 0.012), goldMat);
+  visorTrim.position.set(0, -0.008, 0.204);
+  visorTrim.rotation.x = 0.14;
+  group.add(visorTrim);
+
+  // Snapback strap arc on front (-Z)
+  const strap = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.018, 0.012), goldMat);
+  strap.position.set(0, 0.004, -0.128);
+  group.add(strap);
+
+  return group;
+}
+
+function buildJoaquinWristband(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'kaka_joaquin_wristband';
+
+  const whiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf0f4fa,
+    roughness: 0.88,
+    metalness: 0.0,
+    envMapIntensity: 0.28
+  });
+  const blueMat = new THREE.MeshStandardMaterial({
+    color: 0x66b8e8,
+    roughness: 0.82,
+    metalness: 0.04,
+    envMapIntensity: 0.3
+  });
+  const yellowMat = new THREE.MeshStandardMaterial({
+    color: 0xf5c418,
+    roughness: 0.72,
+    metalness: 0.1,
+    envMapIntensity: 0.35
+  });
+
+  // Cylinder axis is +Y; attachAccessoryToBone rotates +Y to align with forearm direction
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.049, 0.051, 0.072, 16), whiteMat);
+  group.add(core);
+
+  for (const offset of [-0.024, 0.024] as const) {
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.0515, 0.052, 0.013, 16), blueMat);
+    stripe.position.y = offset;
+    group.add(stripe);
+  }
+
+  const accent = new THREE.Mesh(new THREE.CylinderGeometry(0.0525, 0.0525, 0.007, 16), yellowMat);
+  group.add(accent);
+
+  return group;
+}
+
+function buildCartesBeanie(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'kaka_cartes_beanie';
+
+  const knitMat = new THREE.MeshStandardMaterial({
+    color: 0x242832,
+    roughness: 0.94,
+    metalness: 0.02,
+    envMapIntensity: 0.24
+  });
+  const cuffMat = new THREE.MeshStandardMaterial({
+    color: 0x171a22,
+    roughness: 0.96,
+    metalness: 0.02,
+    envMapIntensity: 0.2
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xedbb00,
+    roughness: 0.45,
+    metalness: 0.48,
+    envMapIntensity: 0.6
+  });
+
+  // Slightly slouchy urban beanie dome tilted subtly backward (+Z)
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(0.121, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    knitMat
+  );
+  dome.scale.set(1.02, 0.98, 1.12);
+  dome.position.set(0, -0.006, 0.004);
+  dome.rotation.x = 0.14;
+  group.add(dome);
+
+  // Chunky folded knit cuff rim
+  const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.112, 0.024, 10, 28), cuffMat);
+  cuff.rotation.x = Math.PI / 2 + 0.1;
+  cuff.scale.set(1.03, 1.1, 1.0);
+  cuff.position.set(0, 0.002, 0);
+  group.add(cuff);
+
+  // Subtle woven gold tag on rear-right cuff
+  const tag = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.022, 0.012), goldMat);
+  tag.position.set(0.072, 0.002, 0.1);
+  tag.rotation.y = 0.62;
+  group.add(tag);
+
+  return group;
+}
+
+function buildCartesNeckHeadphones(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'kaka_cartes_headphones';
+
+  const bandMat = new THREE.MeshStandardMaterial({
+    color: 0x20242c,
+    roughness: 0.42,
+    metalness: 0.45,
+    envMapIntensity: 0.55
+  });
+  const padMat = new THREE.MeshStandardMaterial({
+    color: 0x111318,
+    roughness: 0.86,
+    metalness: 0.06,
+    envMapIntensity: 0.25
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xedbb00,
+    roughness: 0.3,
+    metalness: 0.72,
+    envMapIntensity: 0.85
+  });
+
+  // Horseshoe band wrapping around back (+Z) and sloping forward (-Z) onto collarbones
+  const arc = new THREE.Mesh(
+    new THREE.TorusGeometry(0.114, 0.012, 10, 26, Math.PI * 1.24),
+    bandMat
+  );
+  arc.rotation.x = Math.PI / 2 - 0.18;
+  arc.rotation.z = -Math.PI * 0.12;
+  arc.position.set(0, 0.004, 0.004);
+  group.add(arc);
+
+  // Dual sporty earcups resting forward on the collarbones (-Z) with gold accent rings
+  for (const side of [-1, 1] as const) {
+    const cup = new THREE.Group();
+    cup.position.set(side * 0.094, -0.028, -0.076);
+    cup.rotation.y = -side * 0.48;
+    cup.rotation.z = side * 0.28;
+
+    const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.039, 0.041, 0.026, 18), bandMat);
+    shell.rotation.z = Math.PI / 2;
+    cup.add(shell);
+
+    const cushion = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.011, 8, 18), padMat);
+    cushion.rotation.y = Math.PI / 2;
+    cushion.position.x = -side * 0.014;
+    cup.add(cushion);
+
+    const goldRing = new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.0055, 8, 18), goldMat);
+    goldRing.rotation.y = Math.PI / 2;
+    goldRing.position.x = side * 0.0135;
+    cup.add(goldRing);
+
+    group.add(cup);
+  }
+
+  return group;
 }
 
 function sanitizeMixamoClip(
@@ -530,6 +1006,8 @@ export class Player {
   // Optional rigged runner.glb or Mixamo FBX model + AnimationMixer (falls back to HD Los Kaka's runner)
   private gltfRoot: THREE.Group | null = null;
   private fbxRoot: THREE.Group | null = null;
+  private fbxMaterialEntries: FbxMaterialEntry[] = [];
+  private fbxAccessories: Partial<Record<KakaCharacterId, THREE.Group[]>> = {};
   private dorsalPlate: THREE.Mesh | null = null;
   private dorsalPlateMat: THREE.MeshStandardMaterial | null = null;
   private dorsalPlateTex: THREE.CanvasTexture | null = null;
@@ -1341,6 +1819,7 @@ export class Player {
     this.sneakerAccentMat.color.setHex(profile.sneakerAccent);
 
     this.updateDorsalPlateTexture(profile);
+    this.applyFbxSkin(profile);
 
     // Trigger lively showcase pulse when switching characters on the title screen
     this.selectionPulse = 1.0;
@@ -1348,6 +1827,33 @@ export class Player {
 
   public hasExternalRunner(): boolean {
     return this.usingFbxRunner || this.gltfRoot !== null;
+  }
+
+  private applyFbxSkin(profile: KakaCharacterProfile): void {
+    const skin = KAKA_FBX_SKINS[profile.id];
+    const tintColor = new THREE.Color(skin.tintHex);
+
+    for (const entry of this.fbxMaterialEntries) {
+      if (entry.role === 'skip') continue;
+      const strength =
+        entry.role === 'gear' ? skin.gearTintStrength : skin.bodyTintStrength;
+      entry.material.color.copy(entry.baseColor).lerp(tintColor, strength);
+    }
+
+    if (this.fbxRoot) {
+      // Scale subtly (±3%) while keeping feet strictly planted at y = 0
+      this.fbxRoot.scale.set(skin.scaleXZ, skin.scaleY, skin.scaleXZ);
+      this.fbxRoot.position.y = 0;
+    }
+
+    for (const id of Object.keys(this.fbxAccessories) as KakaCharacterId[]) {
+      const groups = this.fbxAccessories[id];
+      if (!groups) continue;
+      const visible = id === profile.id;
+      for (const grp of groups) {
+        grp.visible = visible;
+      }
+    }
   }
 
   private updateDorsalPlateTexture(profile: KakaCharacterProfile): void {
@@ -1362,6 +1868,33 @@ export class Player {
   }
 
   private clearExternalRunner(): void {
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    for (const id of Object.keys(this.fbxAccessories) as KakaCharacterId[]) {
+      const groups = this.fbxAccessories[id];
+      if (!groups) continue;
+      for (const grp of groups) {
+        grp.traverse((child) => {
+          const mesh = child as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+            disposedGeos.add(mesh.geometry);
+            mesh.geometry.dispose();
+          }
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const mat of mats) {
+            if (mat && !disposedMats.has(mat)) {
+              disposedMats.add(mat);
+              mat.dispose();
+            }
+          }
+        });
+        grp.parent?.remove(grp);
+      }
+    }
+    this.fbxAccessories = {};
+    this.fbxMaterialEntries = [];
+
     if (this.gltfRoot) {
       this.bodyRoot.remove(this.gltfRoot);
       this.gltfRoot = null;
@@ -1416,6 +1949,18 @@ export class Player {
     model.visible = true;
 
     // Force visibility, disable frustum culling on SkinnedMeshes, enable shadows & sanitize FBX materials
+    const materialEntries: FbxMaterialEntry[] = [];
+    const seenMaterials = new Set<THREE.Material>();
+    const registerMaterial = (mat: THREE.Material, meshName: string) => {
+      if (seenMaterials.has(mat) || !(mat instanceof THREE.MeshStandardMaterial)) return;
+      seenMaterials.add(mat);
+      materialEntries.push({
+        material: mat,
+        baseColor: mat.color.clone(),
+        role: classifyFbxMaterialRole(mat.name, meshName)
+      });
+    };
+
     model.traverse((obj) => {
       obj.visible = true;
       if ((obj as THREE.Mesh).isMesh || (obj as THREE.SkinnedMesh).isSkinnedMesh) {
@@ -1427,8 +1972,12 @@ export class Player {
 
         if (Array.isArray(mesh.material)) {
           mesh.material = mesh.material.map((m) => convertFbxMaterialToPbr(m));
+          for (const m of mesh.material) {
+            registerMaterial(m, mesh.name);
+          }
         } else {
           mesh.material = convertFbxMaterialToPbr(mesh.material);
+          registerMaterial(mesh.material, mesh.name);
         }
       }
     });
@@ -1519,6 +2068,116 @@ export class Player {
       wrapper.add(dorsalMesh);
     }
 
+    // Build and anchor unique lightweight 3D accessories per character to real Mixamo bones
+    const headBone = findMixamoBoneByKeys(model, ['head']);
+    const neckBone = findMixamoBoneByKeys(model, ['neck', 'spine2', 'spine1', 'spine']);
+    const leftForeArmBone = findMixamoBoneByKeys(model, ['leftforearm']);
+    const rightForeArmBone = findMixamoBoneByKeys(model, ['rightforearm']);
+    const leftHandBone = findMixamoBoneByKeys(model, ['lefthand']);
+    const rightHandBone = findMixamoBoneByKeys(model, ['righthand']);
+
+    // Offsets calibrated against runner_run.fbx (Ch06) in world meters, facing -Z
+    const kitoHeadband = buildHeadbandAccessory(0xedbb00, 0x004d98, 0xa50044, 0xedbb00);
+    attachAccessoryToBone(
+      headBone,
+      wrapper,
+      kitoHeadband,
+      new THREE.Vector3(0, 0.132, -0.032),
+      new THREE.Vector3(0, 1.735, -0.02)
+    );
+
+    const carlosSunglasses = buildCarlosSunglasses();
+    attachAccessoryToBone(
+      headBone,
+      wrapper,
+      carlosSunglasses,
+      new THREE.Vector3(0, 0.094, -0.116),
+      new THREE.Vector3(0, 1.698, -0.105)
+    );
+
+    const miguelCap = buildMiguelBackwardCap();
+    attachAccessoryToBone(
+      headBone,
+      wrapper,
+      miguelCap,
+      new THREE.Vector3(0, 0.132, -0.026),
+      new THREE.Vector3(0, 1.735, -0.015)
+    );
+
+    const joaquinHeadband = buildHeadbandAccessory(0xf0f4fa, 0x66b8e8, 0xf5c418, 0xf0f4fa);
+    attachAccessoryToBone(
+      headBone,
+      wrapper,
+      joaquinHeadband,
+      new THREE.Vector3(0, 0.132, -0.032),
+      new THREE.Vector3(0, 1.735, -0.02)
+    );
+
+    const attachWristband = (
+      foreArmBone: THREE.Object3D | null,
+      handBone: THREE.Object3D | null,
+      side: -1 | 1,
+      wristGroup: THREE.Group
+    ) => {
+      if (foreArmBone && handBone) {
+        foreArmBone.updateWorldMatrix(true, false);
+        handBone.updateWorldMatrix(true, false);
+        const faPos = new THREE.Vector3().setFromMatrixPosition(foreArmBone.matrixWorld);
+        const hPos = new THREE.Vector3().setFromMatrixPosition(handBone.matrixWorld);
+        const wristWorldPos = faPos.clone().lerp(hPos, 0.78);
+        const dir = hPos.clone().sub(faPos).normalize();
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+        const worldOffset = wristWorldPos.clone().sub(faPos);
+        attachAccessoryToBone(foreArmBone, wrapper, wristGroup, worldOffset, wristWorldPos, q);
+      } else {
+        const q = new THREE.Quaternion().setFromAxisAngle(
+          new THREE.Vector3(0, 0, 1),
+          side * (Math.PI / 2)
+        );
+        attachAccessoryToBone(
+          handBone,
+          wrapper,
+          wristGroup,
+          new THREE.Vector3(side * 0.04, 0, 0),
+          new THREE.Vector3(side * 0.64, 1.46, 0.03),
+          q
+        );
+      }
+    };
+
+    const joaquinLeftWrist = buildJoaquinWristband();
+    attachWristband(leftForeArmBone, leftHandBone, -1, joaquinLeftWrist);
+
+    const joaquinRightWrist = buildJoaquinWristband();
+    attachWristband(rightForeArmBone, rightHandBone, 1, joaquinRightWrist);
+
+    const cartesBeanie = buildCartesBeanie();
+    attachAccessoryToBone(
+      headBone,
+      wrapper,
+      cartesBeanie,
+      new THREE.Vector3(0, 0.132, -0.026),
+      new THREE.Vector3(0, 1.735, -0.015)
+    );
+
+    const cartesHeadphones = buildCartesNeckHeadphones();
+    attachAccessoryToBone(
+      neckBone,
+      wrapper,
+      cartesHeadphones,
+      new THREE.Vector3(0, 0.01, 0.0),
+      new THREE.Vector3(0, 1.56, 0.025)
+    );
+
+    this.fbxMaterialEntries = materialEntries;
+    this.fbxAccessories = {
+      kito: [kitoHeadband],
+      carlos: [carlosSunglasses],
+      miguel: [miguelCap],
+      joaquin: [joaquinHeadband, joaquinLeftWrist, joaquinRightWrist],
+      cartes: [cartesBeanie, cartesHeadphones]
+    };
+
     // Explicitly hide entire procedural rig tree and mount visible FBX runner
     this.proceduralRoot.visible = false;
     this.pelvisGroup.visible = false;
@@ -1528,6 +2187,9 @@ export class Player {
     this.fbxRoot = wrapper;
     this.usingFbxRunner = true;
     this.bodyRoot.add(wrapper);
+
+    // Apply initial character skin (tint, ±3% proportion & active 3D accessories)
+    this.applyFbxSkin(profile);
 
     // Clean Mixamo AnimationMixer with Hips X/Z root-motion lock & bone prefix mapping
     const boneMap = buildMixamoBoneMap(model);
