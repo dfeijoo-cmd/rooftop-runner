@@ -1,4 +1,4 @@
-name: Build Android Debug APK
+name: Build Android Release APK
 
 on:
   push:
@@ -41,11 +41,14 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
 
-      - name: Build Debug APK
-        run: cd android && ./gradlew assembleDebug
+      - name: Build Release APK
+        run: |
+          export APP_VERSION_CODE=$((GITHUB_RUN_NUMBER + 20))
+          echo "Building Release APK with APP_VERSION_CODE=$APP_VERSION_CODE"
+          cd android && ./gradlew assembleRelease
 
       - name: Copy APK for direct download
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk rooftop-surfers-kakas-edition.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk rooftop-surfers-kakas-edition.apk
 
       - name: Update latest tag
         run: |
@@ -62,8 +65,8 @@ jobs:
           make_latest: true
           files: rooftop-surfers-kakas-edition.apk
 
-      - name: Upload Debug APK artifact
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: rooftop-surfers-kakas-edition-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: rooftop-surfers-kakas-edition.apk
