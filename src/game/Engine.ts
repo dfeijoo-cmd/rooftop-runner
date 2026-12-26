@@ -21,8 +21,8 @@ const INITIAL_SPEED = 16;
 const MAX_SPEED = 34;
 const SPEED_RAMP_PER_SEC = 0.24;
 const MAX_DT = 0.05;
-const BASE_FOV = 66;
-const MAX_FOV = 77;
+const BASE_FOV = 70;
+const MAX_FOV = 80;
 
 const MAGNET_DURATION = 8.0;
 const SUPER_JUMP_DURATION = 8.0;
@@ -127,8 +127,8 @@ export class Engine {
     this.scene.fog = new THREE.Fog(0x232d3b, 95, 270);
 
     this.camera = new THREE.PerspectiveCamera(BASE_FOV, width / height, 0.4, 340);
-    this.camera.position.set(0, 4.1, 7.2);
-    this.camera.lookAt(0, 1.8, -18);
+    this.camera.position.set(0, 3.4, 5.7);
+    this.camera.lookAt(0, 2.55, -28);
 
     this.assets = new AssetLoader();
     this.setupPhysicalSkyAndEnvironment();
@@ -643,7 +643,7 @@ export class Engine {
     this.cameraRoll = 0;
     this.prevPlayerX = 0;
 
-    this.camera.position.set(0, 4.0, 7.0);
+    this.camera.position.set(0, 3.4, 5.7);
     this.camera.fov = BASE_FOV;
     this.camera.updateProjectionMatrix();
 
@@ -694,12 +694,12 @@ export class Engine {
       this.updateSunShadowFrustum();
 
       const t = performance.now() * 0.00045;
-      this.camera.position.set(Math.sin(t) * 1.45, 3.85 + Math.cos(t * 0.8) * 0.16, 6.8);
+      this.camera.position.set(Math.sin(t) * 1.25, 3.35 + Math.cos(t * 0.8) * 0.14, 5.8);
       if (Math.abs(this.camera.fov - BASE_FOV) > 0.05) {
         this.camera.fov = BASE_FOV;
         this.camera.updateProjectionMatrix();
       }
-      this.camera.lookAt(0, 2.25, -20);
+      this.camera.lookAt(0, 2.65, -28);
       return;
     }
 
@@ -710,8 +710,8 @@ export class Engine {
         this.cameraShake = Math.max(0, this.cameraShake - dt * 1.9);
         const sx = (Math.random() - 0.5) * this.cameraShake;
         const sy = (Math.random() - 0.5) * this.cameraShake;
-        this.camera.position.set(this.player.x * 0.55 + sx, this.player.y * 0.54 + 3.95 + sy, 7.0);
-        this.camera.lookAt(this.player.x * 0.45, this.player.y * 0.5 + 1.65, -18);
+        this.camera.position.set(this.player.x * 0.55 + sx, this.player.y * 0.72 + 3.4 + sy, 5.7);
+        this.camera.lookAt(this.player.x * 0.45, this.player.y * 0.72 + 2.45, -26);
       }
       return;
     }
@@ -874,12 +874,13 @@ export class Engine {
     const lateralSpeed = (this.player.x - this.prevPlayerX) / Math.max(dt, 0.0001);
     this.prevPlayerX = this.player.x;
 
-    const targetCamX = this.player.x * 0.56;
-    const targetCamY = 3.85 + this.player.y * 0.55;
+    const targetCamX = this.player.x * 0.58;
+    const airHeight = Math.max(0, this.player.y - this.player.groundY);
+    const targetCamY = 3.42 + this.player.groundY * 0.96 + airHeight * 0.52;
     const camLerp = 1 - Math.exp(-8.5 * dt);
     this.camera.position.x += (targetCamX - this.camera.position.x) * camLerp;
     this.camera.position.y += (targetCamY - this.camera.position.y) * camLerp;
-    this.camera.position.z = this.jetpackTimer > 0 ? 7.6 : 6.95;
+    this.camera.position.z = this.jetpackTimer > 0 ? 6.4 : 5.6;
 
     let shakeX = 0;
     let shakeY = 0;
@@ -892,7 +893,7 @@ export class Engine {
     const speedRatio = THREE.MathUtils.clamp(
       (effectiveSpeed - INITIAL_SPEED) / (MAX_SPEED - INITIAL_SPEED),
       0,
-      1.2
+      1
     );
     const targetFov = BASE_FOV + speedRatio * (MAX_FOV - BASE_FOV);
     if (Math.abs(targetFov - this.camera.fov) > 0.04) {
@@ -905,7 +906,11 @@ export class Engine {
 
     this.camera.position.x += shakeX;
     this.camera.position.y += shakeY;
-    this.camera.lookAt(this.player.x * 0.44, this.player.y * 0.56 + 1.62, -18);
+    this.camera.lookAt(
+      this.player.x * 0.46,
+      this.player.groundY * 0.92 + airHeight * 0.52 + 2.55,
+      -28
+    );
     this.camera.rotation.z += this.cameraRoll;
 
     // Update HUD distance display

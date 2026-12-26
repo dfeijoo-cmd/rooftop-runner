@@ -87,8 +87,8 @@ export class TrackManager {
   private readonly barcaGoldMat: THREE.MeshStandardMaterial;
   private readonly headlightMat: THREE.MeshStandardMaterial;
   private readonly movingHeadlightMat: THREE.MeshStandardMaterial;
-  private readonly headlightConeMat: THREE.MeshBasicMaterial;
-  private readonly movingHeadlightConeMat: THREE.MeshBasicMaterial;
+  private readonly headlightGlowMat: THREE.SpriteMaterial;
+  private readonly movingHeadlightGlowMat: THREE.SpriteMaterial;
   private readonly taillightMat: THREE.MeshStandardMaterial;
   private readonly rampMat: THREE.MeshStandardMaterial;
   private readonly lowBarrierStripeMat: THREE.MeshStandardMaterial;
@@ -110,32 +110,34 @@ export class TrackManager {
   private readonly sideStripeBlueGeo = new THREE.BoxGeometry(0.035, 0.2, TRAIN_LENGTH - 0.34);
   private readonly sideStripeGranaGeo = new THREE.BoxGeometry(0.035, 0.2, TRAIN_LENGTH - 0.34);
   private readonly sideStripeGoldGeo = new THREE.BoxGeometry(0.04, 0.05, TRAIN_LENGTH - 0.3);
-  private readonly noseStripeBlueGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.02, 0.22, 0.04);
-  private readonly noseStripeGranaGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.02, 0.22, 0.04);
-  private readonly noseStripeGoldGeo = new THREE.BoxGeometry(TRAIN_WIDTH, 0.05, 0.045);
-  private readonly noseBevelGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.08, 1.35, 0.28);
-  private readonly windshieldGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.24, 1.06, 0.14);
-  private readonly ledHousingGeo = new THREE.BoxGeometry(1.74, 0.42, 0.14);
-  private readonly ledScreenGeo = new THREE.PlaneGeometry(1.62, 0.34);
-  private readonly bumperGeo = new THREE.BoxGeometry(TRAIN_WIDTH + 0.04, 0.34, 0.34);
+  private readonly noseStripeBlueGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.08, 0.2, 0.04);
+  private readonly noseStripeGranaGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.08, 0.2, 0.04);
+  private readonly noseStripeGoldGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.04, 0.045, 0.045);
+  private readonly noseBevelGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.1, 1.24, 0.32);
+  private readonly noseBrowGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.12, 0.24, 0.28);
+  private readonly nosePillarGeo = new THREE.BoxGeometry(0.14, 1.18, 0.24);
+  private readonly windshieldGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.42, 0.94, 0.08);
+  private readonly windshieldMullionGeo = new THREE.BoxGeometry(0.06, 0.96, 0.09);
+  private readonly windshieldFrameHGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.22, 0.09, 0.14);
+  private readonly ledHousingGeo = new THREE.BoxGeometry(1.78, 0.44, 0.18);
+  private readonly ledTrimHGeo = new THREE.BoxGeometry(1.86, 0.055, 0.22);
+  private readonly ledTrimVGeo = new THREE.BoxGeometry(0.055, 0.48, 0.22);
+  private readonly ledScreenGeo = new THREE.PlaneGeometry(1.64, 0.33);
+  private readonly bumperGeo = new THREE.BoxGeometry(TRAIN_WIDTH + 0.02, 0.32, 0.38);
+  private readonly bumperSkirtGeo = new THREE.BoxGeometry(TRAIN_WIDTH - 0.18, 0.28, 0.28);
+  private readonly headlightBezelGeo = new THREE.CylinderGeometry(0.19, 0.21, 0.08, 16);
   private readonly acUnitGeo = new THREE.BoxGeometry(1.26, 0.22, 2.25);
   private readonly acRailGeo = new THREE.BoxGeometry(1.32, 0.06, 0.14);
   private readonly roofProfileGeo = new THREE.BoxGeometry(0.09, 0.08, TRAIN_LENGTH - 0.4);
   private readonly pantoBarGeo = new THREE.CylinderGeometry(0.028, 0.028, 1.25, 8);
   private readonly pantoShoeGeo = new THREE.BoxGeometry(1.35, 0.05, 0.16);
-  private readonly headlightGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.09, 14);
-  private readonly headlightConeGeo = new THREE.ConeGeometry(0.95, 5.2, 16, 1, true);
-  private readonly movingHeadlightConeGeo = new THREE.ConeGeometry(1.35, 9.4, 16, 1, true);
+  private readonly headlightGeo = new THREE.CylinderGeometry(0.145, 0.145, 0.09, 14);
   private readonly rampGeo = new THREE.BufferGeometry();
 
   constructor(textures?: TextureFactory) {
     this.textures = textures ?? new TextureFactory(4);
     this.headlightGeo.rotateX(Math.PI / 2);
-    // Point volumetric headlight cone forward along +z toward the player
-    this.headlightConeGeo.translate(0, -2.6, 0);
-    this.headlightConeGeo.rotateX(-Math.PI / 2);
-    this.movingHeadlightConeGeo.translate(0, -4.7, 0);
-    this.movingHeadlightConeGeo.rotateX(-Math.PI / 2);
+    this.headlightBezelGeo.rotateX(Math.PI / 2);
 
     // Triangular prism ramp geometry sloped from z = +RAMP_LENGTH (y=0) to z = 0 (y=TRAIN_ROOF_Y)
     const hw = (TRAIN_WIDTH - 0.12) / 2;
@@ -221,12 +223,12 @@ export class TrackManager {
       envMapIntensity: 1.0
     });
     this.trainWindshieldMat = new THREE.MeshStandardMaterial({
-      color: 0x162436,
-      emissive: 0x1b3452,
-      emissiveIntensity: 0.38,
-      metalness: 0.78,
-      roughness: 0.12,
-      envMapIntensity: 1.15
+      color: 0x0b1522,
+      emissive: 0x102238,
+      emissiveIntensity: 0.22,
+      metalness: 0.92,
+      roughness: 0.08,
+      envMapIntensity: 1.4
     });
     for (const label of ["LOS KAKA'S", 'CAMP NOU', 'BARÇA EXPRESS'] as const) {
       const destTex = this.textures.getTrainDestinationTexture(label);
@@ -242,16 +244,17 @@ export class TrackManager {
         })
       );
     }
-    // High-contrast clean brushed steel roof so walkable train tops stand out clearly
+    // Reflective corrugated steel roof catching HDRI sky and cloud highlights while running on top
+    const corrugatedRoofPbr = this.textures.getTrainRoofPbr();
     this.trainRoofMat = new THREE.MeshStandardMaterial({
-      color: 0x7b8796,
-      map: realMetalRoof.map,
-      normalMap: realMetalRoof.normalMap,
-      normalScale: new THREE.Vector2(1.05, 1.05),
-      roughnessMap: realMetalRoof.roughnessMap,
-      metalness: 0.72,
-      roughness: 0.38,
-      envMapIntensity: 1.0
+      color: 0xaab6c4,
+      map: corrugatedRoofPbr.map,
+      normalMap: corrugatedRoofPbr.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: corrugatedRoofPbr.roughnessMap,
+      metalness: 0.78,
+      roughness: 0.25,
+      envMapIntensity: 1.25
     });
     this.trainRoofTrimMat = new THREE.MeshStandardMaterial({
       color: 0xc8d2de,
@@ -291,21 +294,22 @@ export class TrackManager {
       roughness: 0.1,
       metalness: 0.1
     });
-    this.headlightConeMat = new THREE.MeshBasicMaterial({
-      color: 0xffe6b0,
+    const headlightGlowMap = this.textures.getHeadlightGlowTexture();
+    this.headlightGlowMat = new THREE.SpriteMaterial({
+      map: headlightGlowMap,
+      color: 0xffe8b8,
       transparent: true,
-      opacity: 0.11,
+      opacity: 0.78,
       blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide
+      depthWrite: false
     });
-    this.movingHeadlightConeMat = new THREE.MeshBasicMaterial({
-      color: 0xfff2c4,
+    this.movingHeadlightGlowMat = new THREE.SpriteMaterial({
+      map: headlightGlowMap,
+      color: 0xfff4cc,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.95,
       blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide
+      depthWrite: false
     });
     this.taillightMat = new THREE.MeshStandardMaterial({
       color: 0xe63232,
@@ -425,20 +429,16 @@ export class TrackManager {
       envMapIntensity: 0.5
     });
 
-    const deckGeo = new THREE.BoxGeometry(9.8, 0.72, DECK_SEGMENT_LENGTH);
-    const curbGeo = new THREE.BoxGeometry(0.58, 0.66, DECK_SEGMENT_LENGTH);
+    const deckGeo = new THREE.BoxGeometry(9.2, 0.72, DECK_SEGMENT_LENGTH);
+    const curbGeo = new THREE.BoxGeometry(0.28, 0.24, DECK_SEGMENT_LENGTH);
     const railGeo = new THREE.BoxGeometry(0.11, 0.13, DECK_SEGMENT_LENGTH);
     const tieGeo = new THREE.BoxGeometry(1.78, 0.07, 0.28);
-    const railingPostGeo = new THREE.BoxGeometry(0.08, 0.92, 0.08);
-    const railingBarGeo = new THREE.CylinderGeometry(0.032, 0.032, DECK_SEGMENT_LENGTH, 8);
+    const railingPostGeo = new THREE.BoxGeometry(0.065, 0.76, 0.065);
+    const railingBarGeo = new THREE.CylinderGeometry(0.026, 0.026, DECK_SEGMENT_LENGTH, 8);
     railingBarGeo.rotateX(Math.PI / 2);
 
-    const pillarGeo = new THREE.BoxGeometry(1.55, 7.8, 1.55);
-    const crossBeamGeo = new THREE.BoxGeometry(9.4, 0.92, 1.65);
-
-    // Tall slender gantry columns + thin high overhead crossbeam at y = 12.0 (always clear of camera)
-    const gantryColumnGeo = new THREE.BoxGeometry(0.26, 12.1, 0.26);
-    const gantryBeamGeo = new THREE.BoxGeometry(10.0, 0.16, 0.18);
+    const pillarGeo = new THREE.BoxGeometry(1.45, 7.1, 1.45);
+    const crossBeamGeo = new THREE.BoxGeometry(8.9, 0.86, 1.55);
 
     for (let i = 0; i < DECK_SEGMENTS_COUNT; i++) {
       const seg = new THREE.Group();
@@ -448,24 +448,24 @@ export class TrackManager {
       deck.receiveShadow = true;
       seg.add(deck);
 
-      // Left & right viaduct concrete parapets + metallic maintenance catwalk railings
+      // Left & right slim concrete edge curbs + low open metallic railings so the avenue below stays visible
       for (const side of [-1, 1] as const) {
         const curb = new THREE.Mesh(curbGeo, curbMat);
-        curb.position.set(side * 4.62, 0.32, 0);
+        curb.position.set(side * 4.46, 0.12, 0);
         curb.castShadow = true;
         curb.receiveShadow = true;
         seg.add(curb);
 
-        for (const barY of [0.95, 1.38]) {
+        for (const barY of [0.54, 0.88]) {
           const handrail = new THREE.Mesh(railingBarGeo, gantrySteelMat);
-          handrail.position.set(side * 4.72, barY, 0);
+          handrail.position.set(side * 4.48, barY, 0);
           handrail.castShadow = true;
           seg.add(handrail);
         }
 
         for (let pz = -DECK_SEGMENT_LENGTH / 2 + 2; pz < DECK_SEGMENT_LENGTH / 2; pz += 4) {
           const post = new THREE.Mesh(railingPostGeo, gantrySteelMat);
-          post.position.set(side * 4.72, 1.02, pz);
+          post.position.set(side * 4.48, 0.56, pz);
           post.castShadow = true;
           seg.add(post);
         }
@@ -493,30 +493,14 @@ export class TrackManager {
         }
       }
 
-      // Tall industrial side masts & thin high overhead portal beam (y = 12.0 >= 11.5, never crossing camera)
-      const gantry = new THREE.Group();
-      for (const side of [-1, 1] as const) {
-        const col = new THREE.Mesh(gantryColumnGeo, gantrySteelMat);
-        col.position.set(side * 4.86, 6.05, 0);
-        col.castShadow = true;
-        col.receiveShadow = true;
-        gantry.add(col);
-      }
-
-      const mainBeam = new THREE.Mesh(gantryBeamGeo, gantrySteelMat);
-      mainBeam.position.set(0, 12.0, 0);
-      mainBeam.castShadow = true;
-      gantry.add(mainBeam);
-      seg.add(gantry);
-
-      // Concrete viaduct support piers descending to the wet avenue (y = -8)
+      // Concrete viaduct support piers descending to the lower avenue (y = -7.2)
       const crossBeam = new THREE.Mesh(crossBeamGeo, pillarMat);
-      crossBeam.position.set(0, -1.08, 0);
+      crossBeam.position.set(0, -1.04, 0);
       seg.add(crossBeam);
 
-      for (const px of [-3.35, 3.35]) {
+      for (const px of [-3.15, 3.15]) {
         const pillar = new THREE.Mesh(pillarGeo, pillarMat);
-        pillar.position.set(px, -4.4, 0);
+        pillar.position.set(px, -4.15, 0);
         seg.add(pillar);
       }
 
@@ -651,59 +635,115 @@ export class TrackManager {
       hullGroup.add(profileRail);
     }
 
-    // Aerodynamic beveled nose, Blaugrana front stripe, tinted windshield & front LED display (+z)
+    // Aerodynamic beveled nose with recessed framed panoramic windshield, LED bezel & beveled bumper (+z)
     const frontFaceZ = (TRAIN_LENGTH - 0.24) / 2;
     if (!withRamp) {
+      // Lower sloped aerodynamic nose fairing
       const noseLower = new THREE.Mesh(this.noseBevelGeo, this.trainBodyMat);
-      noseLower.position.set(0, 0.85, frontFaceZ + 0.08);
-      noseLower.rotation.x = -0.14;
+      noseLower.position.set(0, 0.9, frontFaceZ + 0.1);
+      noseLower.rotation.x = -0.18;
       noseLower.castShadow = true;
       noseLower.receiveShadow = true;
       hullGroup.add(noseLower);
 
       const noseBlue = new THREE.Mesh(this.noseStripeBlueGeo, this.barcaBlueMat);
-      noseBlue.position.set(0, 1.32, frontFaceZ + 0.16);
-      noseBlue.rotation.x = -0.14;
+      noseBlue.position.set(0, 1.32, frontFaceZ + 0.19);
+      noseBlue.rotation.x = -0.18;
       hullGroup.add(noseBlue);
 
       const noseGrana = new THREE.Mesh(this.noseStripeGranaGeo, this.barcaGranaMat);
-      noseGrana.position.set(0, 1.1, frontFaceZ + 0.19);
-      noseGrana.rotation.x = -0.14;
+      noseGrana.position.set(0, 1.11, frontFaceZ + 0.23);
+      noseGrana.rotation.x = -0.18;
       hullGroup.add(noseGrana);
 
       const noseGold = new THREE.Mesh(this.noseStripeGoldGeo, this.barcaGoldMat);
-      noseGold.position.set(0, 1.44, frontFaceZ + 0.145);
-      noseGold.rotation.x = -0.14;
+      noseGold.position.set(0, 1.435, frontFaceZ + 0.17);
+      noseGold.rotation.x = -0.18;
       hullGroup.add(noseGold);
 
+      // Sloped upper forehead brow transitioning smoothly into the reflective roof
+      const noseBrow = new THREE.Mesh(this.noseBrowGeo, this.trainRoofTrimMat);
+      noseBrow.position.set(0, 3.04, frontFaceZ - 0.04);
+      noseBrow.rotation.x = -0.35;
+      noseBrow.castShadow = true;
+      hullGroup.add(noseBrow);
+
+      // Left & right sculpted A-pillars + top/bottom metallic frame creating recessed windshield bay
+      const wsCenterY = 2.02;
+      const wsCenterZ = frontFaceZ + 0.06;
+      const wsTilt = -0.24;
+      const wsGroup = new THREE.Group();
+      wsGroup.position.set(0, wsCenterY, wsCenterZ);
+      wsGroup.rotation.x = wsTilt;
+
+      // Recessed highly-reflective dark panoramic glass
       const windshield = new THREE.Mesh(this.windshieldGeo, this.trainWindshieldMat);
-      windshield.position.set(0, 2.02, frontFaceZ + 0.06);
-      windshield.rotation.x = -0.22;
+      windshield.position.set(0, 0, -0.02);
       windshield.castShadow = true;
       windshield.receiveShadow = true;
-      hullGroup.add(windshield);
+      wsGroup.add(windshield);
 
-      // Front LED destination display above windshield cycling LOS KAKA'S / CAMP NOU / BARÇA EXPRESS
+      // Center metallic mullion & surrounding bezel frame
+      const mullion = new THREE.Mesh(this.windshieldMullionGeo, this.metalFrameMat);
+      mullion.position.set(0, 0, 0.01);
+      wsGroup.add(mullion);
+
+      for (const fy of [-0.51, 0.51]) {
+        const frameBar = new THREE.Mesh(this.windshieldFrameHGeo, this.trainRoofTrimMat);
+        frameBar.position.set(0, fy, 0.06);
+        wsGroup.add(frameBar);
+      }
+
+      for (const side of [-1, 1] as const) {
+        const aPillar = new THREE.Mesh(this.nosePillarGeo, this.metalFrameMat);
+        aPillar.position.set(side * (TRAIN_WIDTH / 2 - 0.14), 0.02, 0.05);
+        aPillar.castShadow = true;
+        wsGroup.add(aPillar);
+      }
+      hullGroup.add(wsGroup);
+
+      // Well-framed front LED destination display above windshield cycling LOS KAKA'S / CAMP NOU / BARÇA EXPRESS
       const destMat =
         this.trainDestinationMats[this.trainDestinationCursor % this.trainDestinationMats.length];
       this.trainDestinationCursor++;
 
+      const ledGroup = new THREE.Group();
+      ledGroup.position.set(0, 2.74, frontFaceZ + 0.03);
+      ledGroup.rotation.x = -0.14;
+
       const ledHousing = new THREE.Mesh(this.ledHousingGeo, this.metalFrameMat);
-      ledHousing.position.set(0, 2.74, frontFaceZ + 0.04);
-      ledHousing.rotation.x = -0.1;
       ledHousing.castShadow = true;
-      hullGroup.add(ledHousing);
+      ledGroup.add(ledHousing);
+
+      for (const ly of [-0.22, 0.22]) {
+        const trimH = new THREE.Mesh(this.ledTrimHGeo, this.trainRoofTrimMat);
+        trimH.position.set(0, ly, 0.01);
+        ledGroup.add(trimH);
+      }
+      for (const side of [-1, 1] as const) {
+        const trimV = new THREE.Mesh(this.ledTrimVGeo, this.trainRoofTrimMat);
+        trimV.position.set(side * 0.9, 0, 0.01);
+        ledGroup.add(trimV);
+      }
 
       const ledScreen = new THREE.Mesh(this.ledScreenGeo, destMat);
-      ledScreen.position.set(0, 2.74, frontFaceZ + 0.115);
-      ledScreen.rotation.x = -0.1;
-      hullGroup.add(ledScreen);
+      ledScreen.position.set(0, 0, 0.095);
+      ledGroup.add(ledScreen);
+      hullGroup.add(ledGroup);
 
+      // Beveled protruding bumper + angled lower cowcatcher skirt
       const bumper = new THREE.Mesh(this.bumperGeo, this.metalFrameMat);
-      bumper.position.set(0, 0.24, frontFaceZ + 0.14);
+      bumper.position.set(0, 0.32, frontFaceZ + 0.22);
+      bumper.rotation.x = -0.12;
       bumper.castShadow = true;
       bumper.receiveShadow = true;
       hullGroup.add(bumper);
+
+      const bumperSkirt = new THREE.Mesh(this.bumperSkirtGeo, this.metalFrameMat);
+      bumperSkirt.position.set(0, 0.14, frontFaceZ + 0.16);
+      bumperSkirt.rotation.x = 0.42;
+      bumperSkirt.castShadow = true;
+      hullGroup.add(bumperSkirt);
 
       // Moving express trains also sport an illuminated roof warning beacon bar
       if (isMoving) {
@@ -759,21 +799,27 @@ export class TrackManager {
     shoe.castShadow = true;
     hullGroup.add(shoe);
 
-    // Headlights (extra-bright long beams on oncoming moving trains)
-    const lampZ = frontFaceZ + (withRamp ? 0.04 : 0.23);
+    // Headlights with recessed metallic bezels & soft circular additive radial glow sprites (zero polygon cones)
+    const lampZ = frontFaceZ + (withRamp ? 0.04 : 0.28);
     const activeHeadlightMat = isMoving ? this.movingHeadlightMat : this.headlightMat;
-    const activeConeGeo = isMoving ? this.movingHeadlightConeGeo : this.headlightConeGeo;
-    const activeConeMat = isMoving ? this.movingHeadlightConeMat : this.headlightConeMat;
+    const activeGlowMat = isMoving ? this.movingHeadlightGlowMat : this.headlightGlowMat;
+    const glowScale = isMoving ? 2.55 : 1.5;
     for (const hx of [-0.62, 0.62]) {
+      if (!withRamp) {
+        const bezel = new THREE.Mesh(this.headlightBezelGeo, this.metalFrameMat);
+        bezel.position.set(hx, 0.78, lampZ - 0.02);
+        hullGroup.add(bezel);
+      }
+
       const lamp = new THREE.Mesh(this.headlightGeo, activeHeadlightMat);
-      lamp.position.set(hx, 0.82, lampZ);
+      lamp.position.set(hx, 0.78, lampZ);
       hullGroup.add(lamp);
 
       if (!withRamp) {
-        const cone = new THREE.Mesh(activeConeGeo, activeConeMat);
-        cone.position.set(hx, 0.78, lampZ + 0.06);
-        cone.rotation.x = 0.07;
-        hullGroup.add(cone);
+        const glow = new THREE.Sprite(activeGlowMat);
+        glow.position.set(hx, 0.78, lampZ + 0.14);
+        glow.scale.set(glowScale, glowScale, 1);
+        hullGroup.add(glow);
       }
 
       // Rear red LED taillights

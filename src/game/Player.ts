@@ -466,9 +466,9 @@ export class Player {
 
     // Sculpted deltoid shoulder caps bridging torso cleanly into sleeves
     for (const side of [-1, 1] as const) {
-      const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.106, 18, 14), this.sleeveMat);
-      shoulderCap.scale.set(1.06, 0.96, 0.92);
-      shoulderCap.position.set(side * 0.238, 0.485, 0);
+      const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.114, 18, 14), this.sleeveMat);
+      shoulderCap.scale.set(1.06, 0.96, 0.94);
+      shoulderCap.position.set(side * 0.236, 0.482, 0);
       this.torso.add(shoulderCap);
     }
 
@@ -494,35 +494,35 @@ export class Player {
       this.torso.add(aglet);
     }
 
-    // Modeled collar & voluminous draped hood resting high on nape (leaves back name/number 100% clear)
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.106, 0.032, 12, 24), this.hoodMat);
-    collar.rotation.x = Math.PI / 2 + 0.24;
-    collar.position.set(0, 0.578, 0.018);
+    // Compact modeled collar & tucked hood resting high on nape (leaves back name/number 100% clear)
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.102, 0.026, 12, 24), this.hoodMat);
+    collar.rotation.x = Math.PI / 2 + 0.22;
+    collar.position.set(0, 0.586, 0.014);
     this.torso.add(collar);
 
-    const hoodOuter = new THREE.Mesh(new THREE.SphereGeometry(0.145, 20, 14), this.hoodMat);
-    hoodOuter.scale.set(1.16, 0.62, 0.92);
-    hoodOuter.position.set(0, 0.558, 0.118);
-    hoodOuter.rotation.x = 0.22;
+    const hoodOuter = new THREE.Mesh(new THREE.SphereGeometry(0.118, 20, 14), this.hoodMat);
+    hoodOuter.scale.set(1.06, 0.46, 0.72);
+    hoodOuter.position.set(0, 0.588, 0.094);
+    hoodOuter.rotation.x = 0.34;
     this.torso.add(hoodOuter);
 
-    // Draped hood edge lip & cloth fold ridges
+    // Compact draped hood edge lip & cloth fold accent tucked cleanly at nape
     const hoodLip = new THREE.Mesh(
-      new THREE.TorusGeometry(0.114, 0.025, 10, 22, Math.PI * 1.25),
+      new THREE.TorusGeometry(0.094, 0.02, 10, 22, Math.PI * 1.15),
       this.hoodMat
     );
-    hoodLip.position.set(0, 0.562, 0.152);
-    hoodLip.rotation.x = 0.85;
-    hoodLip.rotation.z = -0.36;
+    hoodLip.position.set(0, 0.592, 0.12);
+    hoodLip.rotation.x = 1.12;
+    hoodLip.rotation.z = -0.28;
     this.torso.add(hoodLip);
 
     const hoodFoldAccent = new THREE.Mesh(
-      new THREE.TorusGeometry(0.106, 0.01, 8, 20, Math.PI * 0.95),
+      new THREE.TorusGeometry(0.088, 0.008, 8, 20, Math.PI * 0.9),
       this.trimMat
     );
-    hoodFoldAccent.position.set(0, 0.572, 0.154);
-    hoodFoldAccent.rotation.x = 0.92;
-    hoodFoldAccent.rotation.z = -0.22;
+    hoodFoldAccent.position.set(0, 0.598, 0.122);
+    hoodFoldAccent.rotation.x = 1.15;
+    hoodFoldAccent.rotation.z = -0.2;
     this.torso.add(hoodFoldAccent);
 
     // =========================================================================
@@ -579,10 +579,10 @@ export class Player {
       this.head.add(ear);
     }
 
-    // Layered sculpted dark hair (tapered undercut fade + textured volume crown + directional locks)
-    const hairBase = new THREE.Mesh(new THREE.SphereGeometry(0.132, 22, 16), hairMat);
-    hairBase.scale.set(0.93, 0.92, 1.02);
-    hairBase.position.set(0, 0.232, 0.018);
+    // Smooth athletic short dark hair (clean crown contour with zero bun-like bulge)
+    const hairBase = new THREE.Mesh(new THREE.SphereGeometry(0.13, 22, 16), hairMat);
+    hairBase.scale.set(0.93, 0.88, 1.0);
+    hairBase.position.set(0, 0.222, 0.012);
     this.head.add(hairBase);
 
     // Tapered rear nape & side fade
@@ -590,34 +590,34 @@ export class Player {
       createLatheFromRadii(
         [
           [0.078, 0.0],
-          [0.106, 0.045],
-          [0.118, 0.11]
+          [0.105, 0.045],
+          [0.116, 0.11]
         ],
         18
       ),
       hairMat
     );
-    hairNape.scale.set(0.92, 1.0, 0.78);
-    hairNape.position.set(0, 0.135, 0.046);
+    hairNape.scale.set(0.91, 1.0, 0.77);
+    hairNape.position.set(0, 0.135, 0.044);
     this.head.add(hairNape);
 
-    // Directional layered hair locks giving crisp sculpted silhouette from behind & sides
+    // Low-profile layered hair strands hugging the skull cleanly from behind & sides
     const lockConfigs: readonly {
       pos: [number, number, number];
       rot: [number, number, number];
       scale: [number, number, number];
       highlight?: boolean;
     }[] = [
-      { pos: [0, 0.325, -0.01], rot: [0.35, 0.05, 0.08], scale: [1.15, 0.72, 1.45] },
-      { pos: [-0.058, 0.312, 0.015], rot: [0.22, -0.35, 0.32], scale: [0.85, 0.65, 1.32], highlight: true },
-      { pos: [0.062, 0.310, 0.018], rot: [0.24, 0.32, -0.3], scale: [0.88, 0.66, 1.28] },
-      { pos: [0.012, 0.302, -0.078], rot: [-0.15, 0.1, Math.PI / 2 - 0.18], scale: [0.78, 1.1, 0.82], highlight: true },
-      { pos: [-0.032, 0.285, 0.088], rot: [-0.45, -0.25, 0.18], scale: [0.82, 0.68, 1.05] },
-      { pos: [0.036, 0.282, 0.086], rot: [-0.48, 0.24, -0.16], scale: [0.8, 0.65, 1.05], highlight: true }
+      { pos: [0, 0.288, -0.008], rot: [0.28, 0.04, 0.06], scale: [1.05, 0.46, 1.25] },
+      { pos: [-0.054, 0.278, 0.014], rot: [0.18, -0.3, 0.28], scale: [0.78, 0.44, 1.12], highlight: true },
+      { pos: [0.056, 0.276, 0.016], rot: [0.2, 0.28, -0.26], scale: [0.8, 0.44, 1.1] },
+      { pos: [0.01, 0.278, -0.074], rot: [-0.12, 0.08, Math.PI / 2 - 0.14], scale: [0.68, 0.96, 0.72], highlight: true },
+      { pos: [-0.032, 0.262, 0.074], rot: [-0.52, -0.2, 0.16], scale: [0.74, 0.46, 0.88] },
+      { pos: [0.034, 0.26, 0.072], rot: [-0.54, 0.2, -0.15], scale: [0.72, 0.45, 0.88], highlight: true }
     ];
     for (const cfg of lockConfigs) {
       const lock = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.044, 0.095, 6, 12),
+        new THREE.CapsuleGeometry(0.032, 0.074, 6, 12),
         cfg.highlight ? hairHighlightMat : hairMat
       );
       lock.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
@@ -633,19 +633,19 @@ export class Player {
     // =========================================================================
     const upperArmGeo = createLatheFromRadii(
       [
-        [0.056, -0.27], // elbow end
-        [0.066, -0.15], // biceps/triceps fullness
-        [0.074, -0.04], // upper arm
-        [0.068, 0.01]
+        [0.068, -0.27], // elbow end
+        [0.08, -0.15],  // biceps/triceps fullness
+        [0.09, -0.04],  // upper arm
+        [0.082, 0.01]
       ],
       18
     );
     const forearmGeo = createLatheFromRadii(
       [
-        [0.042, -0.23], // wrist taper
-        [0.054, -0.11], // forearm muscle
-        [0.058, -0.01], // elbow join
-        [0.048, 0.02]
+        [0.05, -0.23],  // wrist taper
+        [0.065, -0.11], // forearm muscle
+        [0.07, -0.01],  // elbow join
+        [0.058, 0.02]
       ],
       18
     );
@@ -659,7 +659,7 @@ export class Player {
 
       // Subtle trim band on upper sleeve
       const sleeveStripe = new THREE.Mesh(
-        new THREE.TorusGeometry(0.068, 0.008, 8, 18),
+        new THREE.TorusGeometry(0.082, 0.008, 8, 18),
         this.trimMat
       );
       sleeveStripe.rotation.x = Math.PI / 2;
@@ -669,13 +669,13 @@ export class Player {
       const elbow = new THREE.Group();
       elbow.position.set(0, -0.27, 0);
 
-      const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.056, 14, 12), this.sleeveMat);
+      const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 12), this.sleeveMat);
       elbow.add(elbowJoint);
 
       const forearm = new THREE.Mesh(forearmGeo, this.sleeveMat);
       elbow.add(forearm);
 
-      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.014, 8, 16), this.hoodMat);
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.015, 8, 16), this.hoodMat);
       cuff.rotation.x = Math.PI / 2;
       cuff.position.set(0, -0.228, 0);
       elbow.add(cuff);
@@ -714,27 +714,27 @@ export class Player {
     // =========================================================================
     const thighGeo = createLatheFromRadii(
       [
-        [0.074, -0.39], // knee top
-        [0.088, -0.24], // mid quad
-        [0.102, -0.08], // upper thigh
-        [0.098, 0.02]   // hip join
+        [0.086, -0.39], // knee top
+        [0.104, -0.24], // mid quad
+        [0.118, -0.08], // upper thigh
+        [0.112, 0.02]   // hip join
       ],
       22
     );
     const calfGeo = createLatheFromRadii(
       [
-        [0.056, -0.36], // ankle cuff
-        [0.064, -0.25], // lower shin
-        [0.078, -0.12], // athletic calf fullness
-        [0.075, -0.01], // knee base
-        [0.068, 0.02]
+        [0.065, -0.36], // ankle cuff
+        [0.075, -0.25], // lower shin
+        [0.092, -0.12], // athletic calf fullness
+        [0.088, -0.01], // knee base
+        [0.078, 0.02]
       ],
       22
     );
 
     const makeLeg = (side: -1 | 1): ArticulatedLeg => {
       const hip = new THREE.Group();
-      hip.position.set(side * 0.122, -0.04, 0);
+      hip.position.set(side * 0.128, -0.04, 0);
 
       const thigh = new THREE.Mesh(thighGeo, denimMat);
       thigh.scale.set(0.96, 1.0, 1.04);
@@ -743,7 +743,7 @@ export class Player {
       const knee = new THREE.Group();
       knee.position.set(0, -0.4, 0);
 
-      const kneeJoint = new THREE.Mesh(new THREE.SphereGeometry(0.074, 16, 12), denimMat);
+      const kneeJoint = new THREE.Mesh(new THREE.SphereGeometry(0.086, 16, 12), denimMat);
       knee.add(kneeJoint);
 
       const shin = new THREE.Mesh(calfGeo, denimMat);
@@ -751,12 +751,12 @@ export class Player {
       knee.add(shin);
 
       // Rolled denim hem cuff & athletic sock peeking above sneaker collar
-      const jeanHem = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.014, 8, 18), denimCuffMat);
+      const jeanHem = new THREE.Mesh(new THREE.TorusGeometry(0.067, 0.015, 8, 18), denimCuffMat);
       jeanHem.rotation.x = Math.PI / 2;
       jeanHem.position.set(0, -0.345, 0);
       knee.add(jeanHem);
 
-      const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.05, 0.055, 14), sockMat);
+      const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.057, 0.055, 14), sockMat);
       sock.position.set(0, -0.372, 0);
       knee.add(sock);
 

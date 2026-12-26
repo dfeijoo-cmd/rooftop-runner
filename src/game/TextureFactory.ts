@@ -113,6 +113,7 @@ export class TextureFactory {
   private readonly billboards = new Map<number, BillboardTextureSet>();
   private readonly hoodies = new Map<string, PbrTextureSet>();
   private readonly trainDestinations = new Map<string, BillboardTextureSet>();
+  private headlightGlowTex?: THREE.CanvasTexture;
 
   constructor(maxAnisotropy = 16) {
     this.maxAnisotropy = Math.min(Math.max(1, maxAnisotropy), 16);
@@ -831,70 +832,76 @@ export class TextureFactory {
     const { canvas: roughC, ctx: rCtx } = createCanvas(size, size);
     const rand = makeRng(44197);
 
-    // Dark gunmetal base (#353c45)
-    aCtx.fillStyle = '#353c45';
+    // Brushed steel corrugated base (#4e5866)
+    aCtx.fillStyle = '#4e5866';
     aCtx.fillRect(0, 0, size, size);
     hCtx.fillStyle = '#808080';
     hCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = '#626262';
+    // Tuned for material roughness 0.25 (steel ribs ~0.20 effective, walkway ~0.25 matte)
+    rCtx.fillStyle = '#d6d6d6';
     rCtx.fillRect(0, 0, size, size);
 
-    // Fine lengthwise gunmetal steel corrugations
+    // Crisp lengthwise metallic steel corrugations catching sky reflections
     for (let x = 0; x < size; x += 24) {
-      aCtx.fillStyle = 'rgba(116, 128, 144, 0.22)';
+      aCtx.fillStyle = 'rgba(154, 168, 188, 0.28)';
       aCtx.fillRect(x, 0, 9, size);
-      aCtx.fillStyle = 'rgba(10, 13, 18, 0.44)';
+      aCtx.fillStyle = 'rgba(14, 18, 26, 0.36)';
       aCtx.fillRect(x + 10, 0, 10, size);
 
-      hCtx.fillStyle = '#d4d4d4';
+      hCtx.fillStyle = '#d8d8d8';
       hCtx.fillRect(x, 0, 10, size);
-      hCtx.fillStyle = '#323232';
+      hCtx.fillStyle = '#2e2e2e';
       hCtx.fillRect(x + 10, 0, 10, size);
+
+      rCtx.fillStyle = '#b8b8b8';
+      rCtx.fillRect(x, 0, 9, size);
+      rCtx.fillStyle = '#e8e8e8';
+      rCtx.fillRect(x + 10, 0, 10, size);
     }
 
-    // Dark urban soot & grime streaks running lengthwise
-    for (let i = 0; i < 140; i++) {
+    // Subtle urban weathering streaks running lengthwise
+    for (let i = 0; i < 120; i++) {
       const gx = rand() * size;
-      const gw = 6 + rand() * 28;
-      aCtx.fillStyle = `rgba(12, 14, 18, ${0.08 + rand() * 0.16})`;
+      const gw = 6 + rand() * 24;
+      aCtx.fillStyle = `rgba(14, 18, 24, ${0.06 + rand() * 0.11})`;
       aCtx.fillRect(gx, 0, gw, size);
-      rCtx.fillStyle = `rgba(148, 148, 148, ${0.12 + rand() * 0.18})`;
+      rCtx.fillStyle = `rgba(232, 232, 232, ${0.14 + rand() * 0.18})`;
       rCtx.fillRect(gx, 0, gw, size);
     }
 
-    // Matte dark charcoal non-slip center runner walkway
-    aCtx.fillStyle = '#22272f';
+    // Slightly darker matte non-slip center runner walkway
+    aCtx.fillStyle = '#363e4a';
     aCtx.fillRect(360, 0, 304, size);
-    rCtx.fillStyle = '#d8d8d8';
+    rCtx.fillStyle = '#f8f8f8';
     rCtx.fillRect(360, 0, 304, size);
 
     // Subtle tread stippling on walkway
     for (let i = 0; i < 4200; i++) {
       const x = 364 + ((rand() * 296) | 0);
       const y = (rand() * size) | 0;
-      aCtx.fillStyle = rand() > 0.5 ? 'rgba(72,80,92,0.22)' : 'rgba(8,10,14,0.28)';
+      aCtx.fillStyle = rand() > 0.5 ? 'rgba(98,110,126,0.22)' : 'rgba(12,15,20,0.26)';
       aCtx.fillRect(x, y, 2, 2);
       hCtx.fillStyle = rand() > 0.5 ? '#a8a8a8' : '#585858';
       hCtx.fillRect(x, y, 2, 2);
     }
 
-    // Transverse riveted panel seams with grime pooling
+    // Transverse riveted panel seams with light weathering
     for (let y = 0; y < size; y += 256) {
-      aCtx.fillStyle = 'rgba(8, 10, 14, 0.78)';
+      aCtx.fillStyle = 'rgba(10, 13, 18, 0.72)';
       aCtx.fillRect(0, y, size, 7);
-      aCtx.fillStyle = 'rgba(14, 16, 20, 0.32)';
-      aCtx.fillRect(0, y + 7, size, 16);
+      aCtx.fillStyle = 'rgba(20, 24, 30, 0.28)';
+      aCtx.fillRect(0, y + 7, size, 14);
       hCtx.fillStyle = '#181818';
       hCtx.fillRect(0, y, size, 7);
-      rCtx.fillStyle = '#c8c8c8';
-      rCtx.fillRect(0, y, size, 16);
+      rCtx.fillStyle = '#ececec';
+      rCtx.fillRect(0, y, size, 14);
     }
 
     this.trainRoof = {
       map: this.registerTexture(albedoC, true, THREE.RepeatWrapping, THREE.RepeatWrapping, 1, 3),
       normalMap: this.createNormalMapFromHeight(
         heightC,
-        3.4,
+        3.2,
         THREE.RepeatWrapping,
         THREE.RepeatWrapping,
         1,
@@ -2113,16 +2120,16 @@ export class TextureFactory {
       aCtx.fillStyle = '#004d98';
       aCtx.fillRect(0, 0, size, 124);
     } else if (style === 'joaquin') {
-      // Deep Barça navy with bold grana chest/upper-back panel & bright yellow accents
+      // Deep Barça navy with bold grana upper yoke & bright yellow accents (name sits clean on navy)
       aCtx.fillStyle = '#a50044';
-      aCtx.fillRect(0, 118, size, 230);
+      aCtx.fillRect(0, 118, size, 144);
       aCtx.fillStyle = '#f5c418';
       aCtx.fillRect(0, 112, size, 12);
-      aCtx.fillRect(0, 346, size, 14);
+      aCtx.fillRect(0, 260, size, 14);
       // Subtle side stripes
       aCtx.fillStyle = '#a50044';
-      aCtx.fillRect(236, 360, 44, size - 360);
-      aCtx.fillRect(744, 360, 44, size - 360);
+      aCtx.fillRect(236, 274, 44, size - 274);
+      aCtx.fillRect(744, 274, 44, size - 274);
     } else if (style === 'cartes') {
       // Deep grana with obsidian black upper shoulder yoke & twin blue/gold bands
       aCtx.fillStyle = '#181c24';
@@ -2318,47 +2325,47 @@ export class TextureFactory {
     // Subtle matte athletic back nameplate backing behind text for striped jerseys
     if (style === 'carlos') {
       aCtx.fillStyle = 'rgba(6, 14, 32, 0.62)';
-      aCtx.fillRect(264, 218, 496, 566);
+      aCtx.fillRect(264, 278, 496, 548);
       aCtx.strokeStyle = 'rgba(237, 187, 0, 0.65)';
       aCtx.lineWidth = 4;
-      aCtx.strokeRect(264, 218, 496, 566);
+      aCtx.strokeRect(264, 278, 496, 548);
     }
 
-    // 2x LARGER, ULTRA-CRISP player NAME across upper-mid back in pure white + thick black stroke
+    // Large, ultra-crisp player NAME shifted down with clean margin beneath the hood
     const upperName = name.toUpperCase();
-    aCtx.font = '900 148px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    aCtx.font = '900 140px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     aCtx.lineJoin = 'round';
     aCtx.miterLimit = 2;
-    aCtx.lineWidth = 28;
+    aCtx.lineWidth = 26;
     aCtx.strokeStyle = '#000000';
-    aCtx.strokeText(upperName, 512, 330, 466);
+    aCtx.strokeText(upperName, 512, 385, 466);
     aCtx.fillStyle = '#ffffff';
-    aCtx.fillText(upperName, 512, 330, 466);
+    aCtx.fillText(upperName, 512, 385, 466);
 
     // Huge crisp DORSAL NUMBER directly below the name
-    aCtx.font = '900 248px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    aCtx.font = '900 236px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     aCtx.lineWidth = 24;
     aCtx.strokeStyle = '#000000';
-    aCtx.strokeText(number, 512, 566, 370);
+    aCtx.strokeText(number, 512, 612, 366);
     aCtx.fillStyle = palette.textFill;
-    aCtx.fillText(number, 512, 566, 370);
+    aCtx.fillText(number, 512, 612, 366);
 
     // Crisp lower crew tag
-    aCtx.font = '900 34px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    aCtx.font = '900 32px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     aCtx.lineWidth = 8;
     aCtx.strokeStyle = '#000000';
-    aCtx.strokeText("LOS KAKA'S", 512, 748, 320);
+    aCtx.strokeText("LOS KAKA'S", 512, 788, 320);
     aCtx.fillStyle = '#ffffff';
-    aCtx.fillText("LOS KAKA'S", 512, 748, 320);
+    aCtx.fillText("LOS KAKA'S", 512, 788, 320);
 
     // Subtle heat-press vinyl gloss on print areas (slightly smoother than fleece)
     rCtx.textAlign = 'center';
     rCtx.textBaseline = 'middle';
     rCtx.fillStyle = '#8e8e8e';
-    rCtx.font = '900 148px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    rCtx.fillText(upperName, 512, 330, 466);
-    rCtx.font = '900 248px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    rCtx.fillText(number, 512, 566, 370);
+    rCtx.font = '900 140px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    rCtx.fillText(upperName, 512, 385, 466);
+    rCtx.font = '900 236px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    rCtx.fillText(number, 512, 612, 366);
 
     aCtx.restore();
 
@@ -2804,6 +2811,34 @@ export class TextureFactory {
     return set;
   }
 
+  /**
+   * 128x128 smooth circular radial gradient texture for train headlight sprites
+   * (warm white core smoothly fading to zero alpha with no straight edges).
+   */
+  public getHeadlightGlowTexture(): THREE.CanvasTexture {
+    if (this.headlightGlowTex) return this.headlightGlowTex;
+
+    const size = 128;
+    const { canvas, ctx } = createCanvas(size, size);
+    const half = size / 2;
+    const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+    grad.addColorStop(0.0, 'rgba(255, 252, 240, 1.0)');
+    grad.addColorStop(0.16, 'rgba(255, 238, 190, 0.85)');
+    grad.addColorStop(0.38, 'rgba(255, 214, 132, 0.36)');
+    grad.addColorStop(0.7, 'rgba(255, 196, 102, 0.08)');
+    grad.addColorStop(1.0, 'rgba(255, 185, 85, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    this.headlightGlowTex = this.registerTexture(
+      canvas,
+      true,
+      THREE.ClampToEdgeWrapping,
+      THREE.ClampToEdgeWrapping
+    );
+    return this.headlightGlowTex;
+  }
+
   public dispose(): void {
     for (const tex of this.trackedTextures) {
       tex.dispose();
@@ -2825,5 +2860,6 @@ export class TextureFactory {
     this.billboards.clear();
     this.hoodies.clear();
     this.trainDestinations.clear();
+    this.headlightGlowTex = undefined;
   }
 }

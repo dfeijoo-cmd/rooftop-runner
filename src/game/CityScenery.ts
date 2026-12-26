@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LED_BILLBOARD_COUNT, TextureFactory } from './TextureFactory';
 
-const AVENUE_Y = -8;
+const AVENUE_Y = -7.2;
 const BLOCK_LENGTH = 32;
 const BLOCK_COUNT = 8;
 const RECYCLE_Z = 34;
@@ -698,15 +698,48 @@ export class CityScenery {
     slot.bridge.visible = biome === 'bridge';
   }
 
+  private addFacadeRelief(
+    parent: THREE.Group,
+    facadeX: number,
+    centerZ: number,
+    depthZ: number,
+    height: number,
+    side: -1 | 1,
+    isGlass: boolean
+  ): void {
+    const pilasterMat = isGlass ? this.darkMetalMat : this.corniceMat;
+    const bandMat = isGlass ? this.darkMetalMat : this.corniceMat;
+
+    // Vertical pilasters/columns protruding along the inner avenue-facing facade
+    const pilasterCount = 4;
+    for (let p = 0; p < pilasterCount; p++) {
+      const t = p / (pilasterCount - 1) - 0.5;
+      const pz = centerZ + t * (depthZ - 0.9);
+      const pilaster = new THREE.Mesh(this.unitBoxGeo, pilasterMat);
+      pilaster.scale.set(0.42, height - 0.2, isGlass ? 0.44 : 0.68);
+      pilaster.position.set(facadeX - side * 0.2, AVENUE_Y + height * 0.5, pz);
+      parent.add(pilaster);
+    }
+
+    // Horizontal cornices / belt courses breaking flat box silhouettes
+    const bandHeights = height > 26 ? [4.4, height * 0.44, height * 0.74] : [4.4, height * 0.56];
+    for (const bh of bandHeights) {
+      const band = new THREE.Mesh(this.unitBoxGeo, bandMat);
+      band.scale.set(0.54, 0.46, depthZ + 0.36);
+      band.position.set(facadeX - side * 0.24, AVENUE_Y + bh, centerZ);
+      parent.add(band);
+    }
+  }
+
   private buildAvenueAndCity(): void {
-    // Wide open lower avenue (34 units wide) clearly visible on both flanks of the viaduct
-    const roadGeo = new THREE.PlaneGeometry(34.4, BLOCK_LENGTH);
+    // Open lower avenue (27.6 units wide) positioned closely along both flanks of the 9.2u viaduct
+    const roadGeo = new THREE.PlaneGeometry(27.6, BLOCK_LENGTH);
     roadGeo.rotateX(-Math.PI / 2);
 
-    const sidewalkGeo = new THREE.BoxGeometry(4.2, 0.36, BLOCK_LENGTH);
+    const sidewalkGeo = new THREE.BoxGeometry(3.4, 0.36, BLOCK_LENGTH);
 
     for (let i = 0; i < BLOCK_COUNT; i++) {
-      // Dark wet lower avenue segment (y = -8) with real photographic asphalt PBR
+      // Lower avenue segment (y = -7.2) with real photographic asphalt PBR
       const roadSeg = new THREE.Group();
       const road = new THREE.Mesh(roadGeo, this.roadMat);
       road.position.y = AVENUE_Y;
@@ -719,7 +752,7 @@ export class CityScenery {
         centerLine.position.set(cx, AVENUE_Y + 0.018, 0);
         roadSeg.add(centerLine);
       }
-      for (const lx of [-12.6, -9.0, 9.0, 12.6]) {
+      for (const lx of [-10.1, -7.15, 7.15, 10.1]) {
         for (let dz = -BLOCK_LENGTH / 2 + 3.2; dz < BLOCK_LENGTH / 2; dz += 6.4) {
           const dash = new THREE.Mesh(this.roadDashLineGeo, this.roadWhiteLineMat);
           dash.position.set(lx, AVENUE_Y + 0.018, dz);
@@ -727,39 +760,39 @@ export class CityScenery {
         }
       }
 
-      // Crisp white pedestrian zebra crosswalks (pasos peatonales) visible along the open avenue
+      // Crisp white pedestrian zebra crosswalks (pasos peatonales) visible along both viaduct flanks
       if (i % 2 === 0) {
-        for (let cx = -15.4; cx <= 15.4; cx += 1.75) {
-          if (Math.abs(cx) < 4.5) continue; // keep flanks crisp outside viaduct piers
+        for (let cx = -12.6; cx <= 12.6; cx += 1.65) {
+          if (Math.abs(cx) < 4.1) continue; // keep flanks crisp outside viaduct piers
           const stripe = new THREE.Mesh(this.crosswalkStripeGeo, this.roadWhiteLineMat);
           stripe.position.set(cx, AVENUE_Y + 0.026, -12.0);
           roadSeg.add(stripe);
         }
       }
 
-      // Wide outer sidewalks (x = ±18.6), warm streetlights & lower-sidewalk trees
+      // Outer sidewalks (x = ±15.5), warm streetlights & lower-sidewalk trees
       for (const side of [-1, 1] as const) {
         const walk = new THREE.Mesh(sidewalkGeo, this.sidewalkMat);
-        walk.position.set(side * 18.6, AVENUE_Y + 0.18, 0);
+        walk.position.set(side * 15.5, AVENUE_Y + 0.18, 0);
         walk.receiveShadow = true;
         roadSeg.add(walk);
 
         for (const zOff of [-9, 7]) {
           const pole = new THREE.Mesh(this.poleGeo, this.darkMetalMat);
-          pole.position.set(side * 17.3, AVENUE_Y + 2.7, zOff);
+          pole.position.set(side * 14.3, AVENUE_Y + 2.7, zOff);
           roadSeg.add(pole);
 
           const arm = new THREE.Mesh(this.armGeo, this.darkMetalMat);
-          arm.position.set(side * 16.6, AVENUE_Y + 5.3, zOff);
+          arm.position.set(side * 13.6, AVENUE_Y + 5.3, zOff);
           roadSeg.add(arm);
 
           const lamp = new THREE.Mesh(this.lampGeo, this.lampMat);
-          lamp.position.set(side * 15.95, AVENUE_Y + 5.22, zOff);
+          lamp.position.set(side * 13.0, AVENUE_Y + 5.22, zOff);
           roadSeg.add(lamp);
         }
 
         // Subtle dark foliage planters strictly along lower avenue sidewalks
-        this.addStreetTree(roadSeg, side * 18.5, -1, i + (side > 0 ? 1 : 0));
+        this.addStreetTree(roadSeg, side * 15.4, -1, i + (side > 0 ? 1 : 0));
       }
 
       this.roadSegments.push(roadSeg);
@@ -769,14 +802,13 @@ export class CityScenery {
       const root = new THREE.Group();
       const avenue = new THREE.Group();
 
-      // Open Avenue skyscrapers pushed +6.4 units outward (inner facade at x = ±20.0)
-      // to break the closed corridor and reveal the busy avenue + traffic below
-      const facadeOffset = 20.0;
+      // Open Avenue skyscrapers framing the wide visible lower avenue & traffic below (inner facade at x = ±17.2)
+      const facadeOffset = 17.2;
       for (const side of [-1, 1] as const) {
         const styleA = (i + (side > 0 ? 1 : 0)) % 3;
         const styleB = (i + (side > 0 ? 2 : 1)) % 3;
 
-        // --- Building 1 (z = -7.5) set back at x = ±20.0 ---
+        // --- Building 1 (z = -7.5) ---
         const w1 = 10 + ((i * 3) % 3) * 1.6;
         const d1 = 13.8;
         const h1 =
@@ -799,13 +831,21 @@ export class CityScenery {
         b1.position.set(x1, AVENUE_Y + h1 * 0.5, z1);
         avenue.add(b1);
 
-        // Ground-floor illuminated shopfront vitrines facing the lower avenue
+        // 3D facade pilasters & horizontal cornices breaking flat box surfaces
+        this.addFacadeRelief(avenue, side * facadeOffset, z1, d1, h1, side, styleA === 0);
+
+        // Ground-floor illuminated shopfront vitrines + projecting eaves (aleros)
         const shopMat1 = this.shopfrontMats[(i + (side > 0 ? 0 : 1)) % this.shopfrontMats.length];
         for (const sz of [z1 - 3.3, z1 + 3.3]) {
           const vitrine = new THREE.Mesh(this.shopfrontGeo, shopMat1);
-          vitrine.position.set(side * (facadeOffset - 0.08), AVENUE_Y + 2.25, sz);
+          vitrine.position.set(side * (facadeOffset - 0.12), AVENUE_Y + 2.2, sz);
           vitrine.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
           avenue.add(vitrine);
+
+          const eave = new THREE.Mesh(this.unitBoxGeo, this.darkMetalMat);
+          eave.scale.set(1.3, 0.28, 6.0);
+          eave.position.set(side * (facadeOffset - 0.65), AVENUE_Y + 3.92, sz);
+          avenue.add(eave);
         }
 
         if (styleA === 0) {
@@ -871,7 +911,7 @@ export class CityScenery {
           );
         }
 
-        // --- Building 2 (z = +8.5) set back at x = ±20.0 ---
+        // --- Building 2 (z = +8.5) ---
         const w2 = 10.5 + ((i + 1) % 2) * 2.1;
         const d2 = 13.8;
         const h2 =
@@ -894,13 +934,21 @@ export class CityScenery {
         b2.position.set(x2, AVENUE_Y + h2 * 0.5, z2);
         avenue.add(b2);
 
-        // Ground-floor glowing vitrines on Building 2
+        // 3D facade pilasters & horizontal cornices on Building 2
+        this.addFacadeRelief(avenue, side * facadeOffset, z2, d2, h2, side, styleB === 0);
+
+        // Ground-floor glowing vitrines + projecting eaves (aleros) on Building 2
         const shopMat2 = this.shopfrontMats[(i + 1 + (side > 0 ? 1 : 0)) % this.shopfrontMats.length];
         for (const sz of [z2 - 3.3, z2 + 3.3]) {
           const vitrine = new THREE.Mesh(this.shopfrontGeo, shopMat2);
-          vitrine.position.set(side * (facadeOffset - 0.08), AVENUE_Y + 2.25, sz);
+          vitrine.position.set(side * (facadeOffset - 0.12), AVENUE_Y + 2.2, sz);
           vitrine.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
           avenue.add(vitrine);
+
+          const eave = new THREE.Mesh(this.unitBoxGeo, this.darkMetalMat);
+          eave.scale.set(1.3, 0.28, 6.0);
+          eave.position.set(side * (facadeOffset - 0.65), AVENUE_Y + 3.92, sz);
+          avenue.add(eave);
         }
 
         const cap2 = new THREE.Mesh(
@@ -925,16 +973,16 @@ export class CityScenery {
         const bgMat = this.glassTowerMats[(i + (side > 0 ? 2 : 0)) % this.glassTowerMats.length];
         const bgTower = new THREE.Mesh(this.unitBoxGeo, bgMat);
         bgTower.scale.set(16, hBg, 25);
-        bgTower.position.set(side * 38.5, AVENUE_Y + hBg * 0.5, 0);
+        bgTower.position.set(side * 36.0, AVENUE_Y + hBg * 0.5, 0);
         avenue.add(bgTower);
 
-        // Giant LED billboards (Los Kaka's / Barça) set back cleanly along open avenue facades
+        // Giant LED billboards (Los Kaka's / Barça) cleanly mounted on avenue facades (zero obstructing poles)
         const facadeBbIdx = (i * 2 + (side < 0 ? 0 : 1)) % this.billboardMats.length;
         const heroBbIdx = (i * 2 + (side < 0 ? 2 : 3)) % this.billboardMats.length;
         const facadeBbMat = this.billboardMats[facadeBbIdx];
         const heroBbMat = this.billboardMats[heroBbIdx];
 
-        const bx = side * 19.4;
+        const bx = side * 16.55;
         const by = 5.4 + (i % 3) * 1.6;
         const bz = side > 0 ? -7.5 : 8.5;
 
@@ -950,7 +998,7 @@ export class CityScenery {
 
         if ((i + (side > 0 ? 0 : 1)) % 2 === 1 || i === 1 || i === 2) {
           const faceScreen = new THREE.Mesh(this.billboardGeo, heroBbMat);
-          faceScreen.position.set(side * 16.8, 8.8 + (i % 2) * 1.5, bz + 5.2);
+          faceScreen.position.set(side * 14.3, 8.8 + (i % 2) * 1.5, bz + 5.2);
           faceScreen.rotation.y = side > 0 ? -0.46 : 0.46;
           avenue.add(faceScreen);
 
@@ -1135,8 +1183,8 @@ export class CityScenery {
   }
 
   private buildTrafficPool(): void {
-    // 6 wide-open avenue lanes clearly visible on both flanks below the elevated viaduct
-    const laneXs = [-14.4, -10.8, -7.2, 7.2, 10.8, 14.4];
+    // 6 avenue lanes positioned close to the 9.2u viaduct flanks so taxis, vans & buses stay clearly visible
+    const laneXs = [-11.6, -8.6, -5.7, 5.7, 8.6, 11.6];
 
     for (let i = 0; i < VEHICLE_POOL_SIZE; i++) {
       const laneIdx = i % laneXs.length;
