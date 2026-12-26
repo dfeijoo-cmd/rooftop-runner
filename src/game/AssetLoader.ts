@@ -64,6 +64,166 @@ function formatShortError(err: unknown): string {
   return str.slice(0, 72);
 }
 
+const TEXTURE_DECODE_TIMEOUT_MS = 4000;
+
+interface FbxMaterialTextures {
+  map?: THREE.Texture | null;
+  normalMap?: THREE.Texture | null;
+  roughnessMap?: THREE.Texture | null;
+  alphaMap?: THREE.Texture | null;
+}
+
+function collectModelTextures(root: THREE.Object3D): THREE.Texture[] {
+  const unique = new Set<THREE.Texture>();
+  root.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh && !(obj as THREE.SkinnedMesh).isSkinnedMesh) {
+      return;
+    }
+    const mesh = obj as THREE.Mesh;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      const m = mat as unknown as FbxMaterialTextures;
+      const candidates = [m.map, m.normalMap, m.roughnessMap, m.alphaMap];
+      for (const tex of candidates) {
+        if (tex) {
+          unique.add(tex);
+        }
+      }
+    }
+  });
+  return Array.from(unique);
+}
+
+function waitWithTimeout(promise: Promise<unknown>, timeoutMs: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, timeoutMs);
+    promise.then(finish, finish);
+  });
+}
+
+async function waitForSingleTextureDecoded(
+  tex: THREE.Texture,
+  timeoutMs: number = TEXTURE_DECODE_TIMEOUT_MS
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+
+  // Wait briefly if TextureLoader's ImageLoader callback has not assigned tex.image yet
+  while (!tex.image && Date.now() < deadline) {
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 25));
+  }
+
+  const img = tex.image as (HTMLImageElement | ImageBitmap | HTMLCanvasElement | undefined | null);
+  if (!img) {
+    return;
+  }
+
+  if (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement) {
+    const remainingForLoad = Math.max(100, deadline - Date.now());
+    if (!img.complete) {
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          window.clearTimeout(timer);
+          img.removeEventListener('load', finish);
+          img.removeEventListener('error', finish);
+          resolve();
+        };
+        const timer = window.setTimeout(finish, remainingForLoad);
+        img.addEventListener('load', finish, { once: true });
+        img.addEventListener('error', finish, { once: true });
+      });
+    }
+
+    if (img.naturalWidth > 0 && typeof img.decode === 'function') {
+      const remainingForDecode = Math.max(250, deadline - Date.now());
+      await waitWithTimeout(img.decode(), remainingForDecode);
+    }
+  }
+
+  tex.needsUpdate = true;
+}
+
+async function waitForModelTexturesDecoded(
+  root: THREE.Object3D,
+  onTextureProgress?: (done: number, total: number) => void,
+  timeoutMs: number = TEXTURE_DECODE_TIMEOUT_MS
+): Promise<void> {
+  const textures = collectModelTextures(root);
+  const total = textures.length;
+  if (total === 0) {
+    onTextureProgress?.(1, 1);
+    return;
+  }
+
+  let completed = 0;
+  await Promise.all(
+    textures.map(async (tex) => {
+      try {
+        await waitForSingleTextureDecoded(tex, timeoutMs);
+      } finally {
+        completed++;
+        onTextureProgress?.(completed, total);
+      }
+    })
+  );
+}
+
+async function readResponseArrayBufferWithProgress(
+  response: Response,
+  onRatio?: (ratio: number) => void
+): Promise<ArrayBuffer> {
+  if (!onRatio || !response.body || typeof response.body.getReader !== 'function') {
+    const buf = await response.arrayBuffer();
+    onRatio?.(1);
+    return buf;
+  }
+
+  const contentLengthHeader = response.headers.get('content-length');
+  const totalBytes = contentLengthHeader ? Number(contentLengthHeader) : 0;
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let loadedBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        chunks.push(value);
+        loadedBytes += value.byteLength;
+        if (totalBytes > 0) {
+          onRatio(Math.min(1, loadedBytes / totalBytes));
+        } else {
+          // Smooth asymptotic fallback if local asset server omits Content-Length
+          const approxRatio = 1 - Math.exp(-loadedBytes / (24 * 1024 * 1024));
+          onRatio(Math.min(0.95, approxRatio));
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const merged = new Uint8Array(loadedBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  onRatio(1);
+  return merged.buffer;
+}
+
 /**
  * Centralized offline-first asset loader for Rooftop Runner.
  * Loads real photographic HDRI environments (.hdr) via RGBELoader, optional
@@ -73,8 +233,6 @@ function formatShortError(err: unknown): string {
 export class AssetLoader {
   private readonly rgbeLoader: RGBELoader;
   private readonly gltfLoader: GLTFLoader;
-  private readonly fbxManager: THREE.LoadingManager;
-  private readonly fbxLoader: FBXLoader;
 
   private readonly hdrCache = new Map<string, Promise<THREE.DataTexture | null>>();
   private readonly hdrTextures = new Set<THREE.DataTexture>();
@@ -85,13 +243,49 @@ export class AssetLoader {
     this.rgbeLoader = new RGBELoader();
     this.rgbeLoader.setDataType(THREE.HalfFloatType);
     this.gltfLoader = new GLTFLoader();
+  }
 
-    // Fault-tolerant LoadingManager so missing external textures never abort FBX loading
-    this.fbxManager = new THREE.LoadingManager();
-    this.fbxManager.onError = (failedUrl) => {
+  /**
+   * Creates an isolated fault-tolerant LoadingManager per FBX parse so embedded
+   * blob:/data: textures are preserved and we can deterministically await every
+   * ImageLoader sub-resource spawned during FBXLoader.parse().
+   */
+  private createFbxLoadingManager(): {
+    manager: THREE.LoadingManager;
+    waitForPendingImages: (onItemProgress?: (loaded: number, total: number) => void) => Promise<void>;
+  } {
+    const manager = new THREE.LoadingManager();
+    let itemsStarted = 0;
+    let itemsTotal = 0;
+    let finished = false;
+    let resolveDone: (() => void) | null = null;
+    let itemProgressListener: ((loaded: number, total: number) => void) | undefined;
+
+    const donePromise = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+
+    const markFinished = () => {
+      if (finished) return;
+      finished = true;
+      resolveDone?.();
+    };
+
+    manager.onStart = (_url, _loaded, total) => {
+      itemsStarted++;
+      itemsTotal = Math.max(itemsTotal, total);
+    };
+    manager.onProgress = (_url, loaded, total) => {
+      itemsTotal = Math.max(itemsTotal, total);
+      itemProgressListener?.(loaded, Math.max(1, total));
+    };
+    manager.onLoad = () => {
+      markFinished();
+    };
+    manager.onError = (failedUrl) => {
       console.warn(`[AssetLoader] Ignored missing FBX sub-resource: ${failedUrl}`);
     };
-    this.fbxManager.setURLModifier((url) => {
+    manager.setURLModifier((url) => {
       if (!url) return url;
       // Preserve embedded Mixamo textures (blob:/data:) untouched
       if (url.startsWith('blob:') || url.startsWith('data:')) {
@@ -106,8 +300,18 @@ export class AssetLoader {
       return url;
     });
 
-    this.fbxLoader = new FBXLoader(this.fbxManager);
-    this.fbxLoader.setResourcePath(`${MODELS_BASE_PATH}/`);
+    const waitForPendingImages = async (
+      onItemProgress?: (loaded: number, total: number) => void
+    ): Promise<void> => {
+      itemProgressListener = onItemProgress;
+      if (itemsStarted === 0 || finished) {
+        return;
+      }
+      const timeoutMs = Math.max(TEXTURE_DECODE_TIMEOUT_MS, itemsTotal * TEXTURE_DECODE_TIMEOUT_MS);
+      await waitWithTimeout(donePromise, timeoutMs);
+    };
+
+    return { manager, waitForPendingImages };
   }
 
   /**
@@ -202,8 +406,16 @@ export class AssetLoader {
   /**
    * Loads an FBX file from a relative path with detailed diagnostics so callers
    * know whether it failed on HTTP status, HTML fallback, header, or FBXLoader parse.
+   * Explicitly waits for all embedded texture images to finish loading & decoding.
    */
-  private loadFbxWithDiagnostics(url: string): Promise<FbxLoadOutcome> {
+  private loadFbxWithDiagnostics(
+    url: string,
+    hooks?: {
+      onDownloadRatio?: (ratio: number) => void;
+      onParseStart?: () => void;
+      onTextureProgress?: (done: number, total: number) => void;
+    }
+  ): Promise<FbxLoadOutcome> {
     const cached = this.fbxCache.get(url);
     if (cached) return cached;
 
@@ -225,7 +437,10 @@ export class AssetLoader {
           return { group: null, error };
         }
 
-        const buffer = await response.arrayBuffer();
+        const buffer = await readResponseArrayBufferWithProgress(
+          response,
+          hooks?.onDownloadRatio
+        );
         if (buffer.byteLength < 64) {
           const error = `FBX vacío (${fileName})`;
           console.warn(`[AssetLoader] ${error}`);
@@ -243,10 +458,25 @@ export class AssetLoader {
           return { group: null, error };
         }
 
+        hooks?.onParseStart?.();
+
         const slashIdx = url.lastIndexOf('/');
         const resourcePath = slashIdx >= 0 ? url.slice(0, slashIdx + 1) : `${MODELS_BASE_PATH}/`;
-        this.fbxLoader.setResourcePath(resourcePath);
-        const group = this.fbxLoader.parse(buffer, resourcePath);
+        const { manager, waitForPendingImages } = this.createFbxLoadingManager();
+        const loader = new FBXLoader(manager);
+        loader.setResourcePath(resourcePath);
+        const group = loader.parse(buffer, resourcePath);
+
+        // Wait for TextureLoader/ImageLoader to populate texture.image on all embedded blobs
+        await waitForPendingImages((loaded, total) => {
+          hooks?.onTextureProgress?.(loaded * 0.5, Math.max(1, total));
+        });
+
+        // Explicitly wait for every material texture (map, normalMap, roughnessMap, alphaMap) to decode
+        await waitForModelTexturesDecoded(group, (done, total) => {
+          hooks?.onTextureProgress?.(total * 0.5 + done * 0.5, Math.max(1, total));
+        });
+
         return { group };
       } catch (err) {
         const error = `Parse ${fileName}: ${formatShortError(err)}`;
@@ -269,17 +499,39 @@ export class AssetLoader {
 
   /**
    * Loads the Mixamo FBX runner bundle:
-   * 1. Loads `runner_run.fbx` independently first so jump/roll issues never discard it.
+   * 1. Loads `runner_run.fbx` independently first and waits for all textures to decode.
    * 2. Loads `runner_jump.fbx` and `runner_roll.fbx` tolerantly with Promise.allSettled.
-   * 3. Returns diagnostic `{ error?: string }` so Android WebView can display exact status.
+   * 3. Ensures all textures on the final model are decoded before resolving.
+   * 4. Reports granular progress via optional `onProgress(pct, label)`.
    */
-  public async loadMixamoRunner(): Promise<MixamoRunnerLoadResult> {
+  public async loadMixamoRunner(
+    onProgress?: (pct: number, label: string) => void
+  ): Promise<MixamoRunnerLoadResult> {
+    const report = (pct: number, label: string) => {
+      onProgress?.(Math.max(0, Math.min(100, Math.round(pct))), label);
+    };
+
     try {
-      // Step 1: Load runner_run.fbx independently first
-      const runOutcome = await this.loadFbxWithDiagnostics(MIXAMO_RUN_FBX_PATH);
+      report(5, 'Cargando personaje 3D...');
+
+      // Step 1: Load runner_run.fbx independently first with download & texture decode progress
+      const runOutcome = await this.loadFbxWithDiagnostics(MIXAMO_RUN_FBX_PATH, {
+        onDownloadRatio: (ratio) => {
+          report(5 + ratio * 48, 'Cargando personaje 3D...');
+        },
+        onParseStart: () => {
+          report(56, 'Procesando modelo 3D...');
+        },
+        onTextureProgress: (done, total) => {
+          const ratio = total > 0 ? Math.min(1, done / total) : 1;
+          report(60 + ratio * 22, 'Decodificando texturas HD...');
+        }
+      });
       if (runOutcome.error) {
         console.warn(`[AssetLoader] runner_run.fbx failed: ${runOutcome.error}`);
       }
+
+      report(84, 'Cargando animaciones...');
 
       // Step 2: Load runner_jump.fbx and runner_roll.fbx fault-tolerantly
       const [jumpSettled, rollSettled] = await Promise.allSettled([
@@ -329,6 +581,10 @@ export class AssetLoader {
           error: runOutcome.error ?? 'runner_run.fbx no encontrado'
         };
       }
+
+      // Final explicit guarantee: all textures on the active model are decoded before resolving
+      await waitForModelTexturesDecoded(model);
+      report(90, 'Preparando personaje y ciudad...');
 
       const activeStats = inspectFbxStructure(model);
       const clips: MixamoRunnerAssets['clips'] = {

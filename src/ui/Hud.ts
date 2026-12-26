@@ -1029,6 +1029,136 @@ const ULTRA_HUD_CSS = `
     filter: drop-shadow(0 0 26px rgba(255, 194, 46, 0.92));
   }
 }
+
+/* Initial full-screen loading overlay covering the app until 3D runner + textures + GPU compile finish */
+#hud-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding:
+    calc(28px + var(--safe-top))
+    calc(24px + var(--safe-right))
+    calc(28px + var(--safe-bottom))
+    calc(24px + var(--safe-left));
+  background:
+    radial-gradient(circle at 22% 20%, rgba(0, 77, 152, 0.42) 0%, transparent 52%),
+    radial-gradient(circle at 80% 78%, rgba(165, 0, 68, 0.36) 0%, transparent 52%),
+    linear-gradient(180deg, #070c18 0%, #0d1629 52%, #070b14 100%);
+  opacity: 1;
+  transition: opacity 250ms ease;
+  pointer-events: auto;
+}
+
+#hud-loading.fade-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#hud-loading.is-gone {
+  display: none;
+}
+
+.hud-loading-card {
+  width: 100%;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.hud-loading-title {
+  margin: 0;
+  font-size: clamp(22px, 6.2vw, 30px);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.05em;
+  line-height: 1.08;
+  text-transform: uppercase;
+  background: linear-gradient(180deg, #fff9c4 0%, #f5c418 55%, #ff7b1c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 3px 0 rgba(7, 11, 20, 0.95)) drop-shadow(0 0 18px rgba(245, 196, 24, 0.42));
+}
+
+.hud-loading-rule {
+  width: 84px;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #004d98 0%, #edbb00 50%, #a50044 100%);
+  box-shadow: 0 0 14px rgba(237, 187, 0, 0.55);
+}
+
+.hud-loading-bar-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hud-loading-bar-track {
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.hud-loading-bar-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #004d98 0%, #a50044 48%, #f5c418 100%);
+  background-size: 200% 100%;
+  animation: hudLoadingShimmer 1.4s linear infinite;
+  transition: width 180ms ease-out;
+  box-shadow: 0 0 14px rgba(245, 196, 24, 0.65);
+}
+
+.hud-loading-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.hud-loading-sub {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(226, 232, 240, 0.86);
+  letter-spacing: 0.015em;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-loading-pct {
+  font-size: 13px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #f5c418;
+  flex-shrink: 0;
+}
+
+@keyframes hudLoadingShimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
 `;
 
 function formatToastText(label: string, variant?: ToastVariant): string {
@@ -1078,7 +1208,16 @@ export class Hud {
   private readonly pauseBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
 
+  private readonly loadingOverlay: HTMLDivElement;
+  private readonly loadingFillEl: HTMLDivElement;
+  private readonly loadingSubEl: HTMLParagraphElement;
+  private readonly loadingPctEl: HTMLSpanElement;
+  private isLoading = true;
+  private currentState: GameState = 'READY';
+  private loadingFadeTimer: number | null = null;
+
   private readonly startModal: HTMLDivElement;
+  private readonly startBtn: HTMLButtonElement;
   private readonly startBestEl: HTMLElement;
   private readonly startTotalCoinsEl: HTMLElement;
   private readonly rosterPassiveEl: HTMLDivElement;
@@ -1310,6 +1449,10 @@ export class Hud {
         <p id="hud-model-status" class="hud-model-status">Modelo: Cargando Mixamo FBX...</p>
       </div>
     `;
+    this.startBtn = this.startModal.querySelector<HTMLButtonElement>('#hud-start-btn')!;
+    this.startBtn.disabled = true;
+    this.startBtn.style.visibility = 'hidden';
+    this.startModal.classList.add('hidden');
     this.startBestEl = this.startModal.querySelector('#hud-start-best')!;
     this.startTotalCoinsEl = this.startModal.querySelector('#hud-start-coins')!;
     this.rosterPassiveEl = this.startModal.querySelector('#hud-roster-passive')!;
@@ -1327,8 +1470,9 @@ export class Hud {
     });
     this.setSelectedCharacter(Hud.loadSelectedCharacter());
 
-    this.startModal.querySelector('#hud-start-btn')!.addEventListener('click', (e) => {
+    this.startBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (this.isLoading) return;
       callbacks.onStart();
     });
 
@@ -1405,12 +1549,37 @@ export class Hud {
       callbacks.onMainMenu?.();
     });
 
+    // Initial full-screen loading overlay covering READY screen until FBX + textures + GPU compile finish
+    this.loadingOverlay = document.createElement('div');
+    this.loadingOverlay.id = 'hud-loading';
+    this.loadingOverlay.setAttribute('role', 'status');
+    this.loadingOverlay.setAttribute('aria-live', 'polite');
+    this.loadingOverlay.innerHTML = `
+      <div class="hud-loading-card">
+        <h2 class="hud-loading-title">CARGANDO LOS KAKA'S...</h2>
+        <div class="hud-loading-rule" aria-hidden="true"></div>
+        <div class="hud-loading-bar-wrap">
+          <div class="hud-loading-bar-track">
+            <div id="hud-loading-fill" class="hud-loading-bar-fill"></div>
+          </div>
+          <div class="hud-loading-meta">
+            <p id="hud-loading-sub" class="hud-loading-sub">Preparando personaje y ciudad...</p>
+            <span id="hud-loading-pct" class="hud-loading-pct">0%</span>
+          </div>
+        </div>
+      </div>
+    `;
+    this.loadingFillEl = this.loadingOverlay.querySelector('#hud-loading-fill')!;
+    this.loadingSubEl = this.loadingOverlay.querySelector('#hud-loading-sub')!;
+    this.loadingPctEl = this.loadingOverlay.querySelector('#hud-loading-pct')!;
+
     container.append(
       this.speedLinesEl,
       this.root,
       this.startModal,
       this.pauseModal,
-      this.gameOverModal
+      this.gameOverModal,
+      this.loadingOverlay
     );
   }
 
@@ -1626,10 +1795,38 @@ export class Hud {
     this.coinsEl.textContent = String(coins);
   }
 
+  public setLoadingProgress(pct: number, label?: string): void {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    this.loadingFillEl.style.width = `${clamped}%`;
+    this.loadingPctEl.textContent = `${clamped}%`;
+    if (label && label.trim().length > 0) {
+      this.loadingSubEl.textContent = label;
+    }
+  }
+
+  public setLoadingComplete(): void {
+    if (!this.isLoading) return;
+    this.isLoading = false;
+    this.setLoadingProgress(100);
+    this.startBtn.disabled = false;
+    this.startBtn.style.visibility = '';
+    this.startModal.classList.toggle('hidden', this.currentState !== 'READY');
+
+    this.loadingOverlay.classList.add('fade-out');
+    if (this.loadingFadeTimer !== null) {
+      window.clearTimeout(this.loadingFadeTimer);
+    }
+    this.loadingFadeTimer = window.setTimeout(() => {
+      this.loadingOverlay.classList.add('is-gone');
+      this.loadingFadeTimer = null;
+    }, 260);
+  }
+
   public setState(state: GameState): void {
+    this.currentState = state;
     this.topStack.classList.toggle('hidden', state === 'READY');
     this.pauseBtn.disabled = state !== 'PLAYING';
-    this.startModal.classList.toggle('hidden', state !== 'READY');
+    this.startModal.classList.toggle('hidden', state !== 'READY' || this.isLoading);
     this.pauseModal.classList.toggle('hidden', state !== 'PAUSED');
     this.gameOverModal.classList.toggle('hidden', state !== 'GAME_OVER');
     if (state !== 'PLAYING') {
@@ -1657,6 +1854,10 @@ export class Hud {
   }
 
   public destroy(): void {
+    if (this.loadingFadeTimer !== null) {
+      window.clearTimeout(this.loadingFadeTimer);
+      this.loadingFadeTimer = null;
+    }
     this.clearToasts();
     this.styleEl?.remove();
     this.speedLinesEl.remove();
@@ -1664,5 +1865,6 @@ export class Hud {
     this.startModal.remove();
     this.pauseModal.remove();
     this.gameOverModal.remove();
+    this.loadingOverlay.remove();
   }
 }

@@ -287,9 +287,33 @@ interface FbxMaterialEntry {
   readonly role: FbxMaterialRole;
 }
 
-function classifyFbxMaterialRole(materialName: string, meshName: string): FbxMaterialRole {
+function isFbxHairOrAlphaMaterial(
+  materialName: string,
+  meshName: string,
+  hasAlphaMap: boolean,
+  isTransparent: boolean
+): boolean {
   const combined = `${meshName} ${materialName}`.toLowerCase();
-  if (/eyelash|eye\b|eyes|teeth|tongue|mouth|cornea|iris|brow/.test(combined)) {
+  if (/(hair|cabello|pelo|eyelash|brow)/.test(combined)) {
+    return true;
+  }
+  return hasAlphaMap || isTransparent;
+}
+
+function classifyFbxMaterialRole(
+  materialName: string,
+  meshName: string,
+  isHairOrAlpha = false
+): FbxMaterialRole {
+  if (isHairOrAlpha) {
+    return 'skip';
+  }
+  const combined = `${meshName} ${materialName}`.toLowerCase();
+  if (
+    /(hair|cabello|pelo|eyelash|eye\b|eyes|teeth|tongue|mouth|cornea|iris|brow|skin|piel|face|rostro|head\b|cabeza)/.test(
+      combined
+    )
+  ) {
     return 'skip';
   }
   if (
@@ -756,21 +780,69 @@ function sanitizeMixamoClip(
   return clip;
 }
 
+const MAX_FBX_TEXTURE_SIZE = 1024;
+
+interface FbxTextureConversionContext {
+  readonly cache: Map<string | THREE.Texture, THREE.Texture>;
+  readonly toDispose: Set<THREE.Texture>;
+}
+
+function createFbxTextureConversionContext(): FbxTextureConversionContext {
+  return {
+    cache: new Map(),
+    toDispose: new Set()
+  };
+}
+
+function getTextureImageDimensions(img: unknown): { width: number; height: number } {
+  if (!img || typeof img !== 'object') {
+    return { width: 0, height: 0 };
+  }
+  if (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement) {
+    return {
+      width: img.naturalWidth || img.width || 0,
+      height: img.naturalHeight || img.height || 0
+    };
+  }
+  const sized = img as { width?: number; height?: number };
+  return {
+    width: typeof sized.width === 'number' ? sized.width : 0,
+    height: typeof sized.height === 'number' ? sized.height : 0
+  };
+}
+
+function getTextureSourceKey(tex: THREE.Texture, colorSpace: THREE.ColorSpace): string | THREE.Texture {
+  const img = tex.image as { src?: string } | undefined;
+  if (img && typeof img.src === 'string' && img.src.length > 0) {
+    return `${img.src}|${colorSpace}`;
+  }
+  return tex;
+}
+
+function areSameTextureImage(
+  a: THREE.Texture | null | undefined,
+  b: THREE.Texture | null | undefined
+): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.image && b.image && a.image === b.image) return true;
+  const srcA = (a.image as { src?: string } | undefined)?.src;
+  const srcB = (b.image as { src?: string } | undefined)?.src;
+  return Boolean(srcA && srcB && srcA === srcB);
+}
+
 function sanitizeFbxTexture(
   tex: THREE.Texture | null | undefined,
-  isColorMap: boolean,
-  onBroken: () => void
+  colorSpace: THREE.ColorSpace,
+  onBroken: () => void,
+  ctx?: FbxTextureConversionContext
 ): THREE.Texture | null {
   if (!tex) return null;
-  // FBXLoader returns an empty placeholder Texture (image === undefined) for unsupported formats like TGA/TIFF
-  const img = tex.image as (HTMLImageElement | { src?: string } | undefined);
+  // FBXLoader returns an empty placeholder Texture (image === undefined/null) for unsupported formats like TGA/TIFF
+  const img = tex.image as (CanvasImageSource & { src?: string }) | undefined | null;
   if (!img) {
     return null;
   }
-  if (isColorMap) {
-    tex.colorSpace = THREE.SRGBColorSpace;
-  }
-  tex.needsUpdate = true;
 
   if (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement) {
     if (img.complete && img.naturalWidth === 0) {
@@ -778,24 +850,177 @@ function sanitizeFbxTexture(
     }
     img.addEventListener('error', onBroken, { once: true });
   }
+
+  const { width, height } = getTextureImageDimensions(img);
+
+  // Downscale oversized 4K/2K Mixamo textures once to max 1024x1024 so Android WebView never evicts them
+  if (
+    typeof document !== 'undefined' &&
+    width > 0 &&
+    height > 0 &&
+    (width > MAX_FBX_TEXTURE_SIZE || height > MAX_FBX_TEXTURE_SIZE)
+  ) {
+    const cacheKey = getTextureSourceKey(tex, colorSpace);
+    const cached = ctx?.cache.get(cacheKey);
+    if (cached) {
+      if (tex !== cached) {
+        ctx?.toDispose.add(tex);
+      }
+      return cached;
+    }
+
+    const scale = MAX_FBX_TEXTURE_SIZE / Math.max(width, height);
+    const targetW = Math.max(1, Math.round(width * scale));
+    const targetH = Math.max(1, Math.round(height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx2d = canvas.getContext('2d');
+
+    if (ctx2d) {
+      ctx2d.clearRect(0, 0, targetW, targetH);
+      ctx2d.imageSmoothingEnabled = true;
+      ctx2d.imageSmoothingQuality = 'high';
+      ctx2d.drawImage(img, 0, 0, targetW, targetH);
+
+      const downscaled = new THREE.CanvasTexture(canvas);
+      downscaled.name = tex.name;
+      downscaled.wrapS = tex.wrapS;
+      downscaled.wrapT = tex.wrapT;
+      downscaled.repeat.copy(tex.repeat);
+      downscaled.offset.copy(tex.offset);
+      downscaled.center.copy(tex.center);
+      downscaled.rotation = tex.rotation;
+      downscaled.flipY = tex.flipY;
+      downscaled.anisotropy = Math.min(tex.anisotropy || 1, 4);
+      downscaled.colorSpace = colorSpace;
+      downscaled.needsUpdate = true;
+
+      if (ctx) {
+        ctx.cache.set(cacheKey, downscaled);
+        ctx.toDispose.add(tex);
+      } else {
+        tex.dispose();
+      }
+      return downscaled;
+    }
+  }
+
+  tex.colorSpace = colorSpace;
+  tex.needsUpdate = true;
   return tex;
 }
 
-function convertFbxMaterialToPbr(material: THREE.Material | null | undefined): THREE.Material {
+interface ConvertedFbxMaterial {
+  readonly material: THREE.MeshStandardMaterial;
+  readonly isHairOrAlpha: boolean;
+}
+
+function convertFbxMaterialToPbr(
+  material: THREE.Material | null | undefined,
+  meshName = '',
+  ctx?: FbxTextureConversionContext
+): ConvertedFbxMaterial {
   if (!material) {
-    return new THREE.MeshStandardMaterial({
-      color: 0xd4dae2,
-      roughness: 0.72,
-      metalness: 0.05,
-      envMapIntensity: 0.45,
-      side: THREE.FrontSide,
-      transparent: false,
-      opacity: 1,
-      depthWrite: true
-    });
+    return {
+      material: new THREE.MeshStandardMaterial({
+        color: 0xd4dae2,
+        roughness: 0.72,
+        metalness: 0.05,
+        envMapIntensity: 0.45,
+        side: THREE.FrontSide,
+        transparent: false,
+        opacity: 1,
+        depthWrite: true
+      }),
+      isHairOrAlpha: false
+    };
   }
 
   const asAny = material as THREE.MeshPhongMaterial & THREE.MeshStandardMaterial;
+  const rawAlphaMap = asAny.alphaMap ?? null;
+  const rawMap = asAny.map ?? null;
+  const hasDistinctAlphaMap = Boolean(rawAlphaMap && !areSameTextureImage(rawAlphaMap, rawMap));
+  const isHairOrAlpha = isFbxHairOrAlphaMaterial(
+    material.name,
+    meshName,
+    Boolean(rawAlphaMap),
+    Boolean(material.transparent)
+  );
+
+  const applyCommonPbrProps = (pbr: THREE.MeshStandardMaterial) => {
+    const map = sanitizeFbxTexture(
+      rawMap,
+      THREE.SRGBColorSpace,
+      () => {
+        pbr.map = null;
+        pbr.needsUpdate = true;
+      },
+      ctx
+    );
+    const normalMap = sanitizeFbxTexture(
+      asAny.normalMap,
+      THREE.LinearSRGBColorSpace,
+      () => {
+        pbr.normalMap = null;
+        pbr.needsUpdate = true;
+      },
+      ctx
+    );
+    const roughnessMap = sanitizeFbxTexture(
+      asAny.roughnessMap,
+      THREE.LinearSRGBColorSpace,
+      () => {
+        pbr.roughnessMap = null;
+        pbr.needsUpdate = true;
+      },
+      ctx
+    );
+
+    // If Mixamo wires the same RGBA diffuse PNG into alphaMap, map's alpha channel already drives alphaTest.
+    // Only bind pbr.alphaMap when it is a dedicated separate mask texture.
+    let alphaMap: THREE.Texture | null = null;
+    if (hasDistinctAlphaMap) {
+      alphaMap = sanitizeFbxTexture(
+        rawAlphaMap,
+        THREE.LinearSRGBColorSpace,
+        () => {
+          pbr.alphaMap = null;
+          pbr.needsUpdate = true;
+        },
+        ctx
+      );
+    } else if (rawAlphaMap && rawAlphaMap !== map) {
+      ctx?.toDispose.add(rawAlphaMap);
+    }
+
+    pbr.map = map;
+    pbr.normalMap = normalMap;
+    pbr.roughnessMap = roughnessMap;
+    pbr.alphaMap = alphaMap;
+    if (normalMap && asAny.normalScale) {
+      pbr.normalScale.copy(asAny.normalScale);
+    }
+
+    pbr.roughness = 0.72;
+    pbr.metalness = 0.05;
+    pbr.envMapIntensity = 0.45;
+    pbr.opacity = 1;
+    pbr.depthWrite = true;
+    pbr.visible = true;
+
+    if (isHairOrAlpha) {
+      pbr.side = THREE.DoubleSide;
+      pbr.alphaTest = 0.35;
+      pbr.transparent = false;
+    } else {
+      pbr.side = THREE.FrontSide;
+      pbr.alphaTest = 0;
+      pbr.transparent = false;
+    }
+
+    pbr.needsUpdate = true;
+  };
 
   if (
     material instanceof THREE.MeshPhongMaterial ||
@@ -807,50 +1032,15 @@ function convertFbxMaterialToPbr(material: THREE.Material | null | undefined): T
       color: asAny.color ? asAny.color.clone() : new THREE.Color(0xffffff),
       roughness: 0.72,
       metalness: 0.05,
-      envMapIntensity: 0.45,
-      transparent: false,
-      opacity: 1,
-      depthWrite: true,
-      side: THREE.FrontSide
+      envMapIntensity: 0.45
     });
-    pbr.visible = true;
-
-    const map = sanitizeFbxTexture(asAny.map, true, () => {
-      pbr.map = null;
-      pbr.needsUpdate = true;
-    });
-    const normalMap = sanitizeFbxTexture(asAny.normalMap, false, () => {
-      pbr.normalMap = null;
-      pbr.needsUpdate = true;
-    });
-    pbr.map = map;
-    pbr.normalMap = normalMap;
-    if (normalMap && asAny.normalScale) {
-      pbr.normalScale.copy(asAny.normalScale);
-    }
-    pbr.needsUpdate = true;
+    applyCommonPbrProps(pbr);
     material.dispose();
-    return pbr;
+    return { material: pbr, isHairOrAlpha };
   }
 
-  material.map = sanitizeFbxTexture(material.map, true, () => {
-    material.map = null;
-    material.needsUpdate = true;
-  });
-  material.normalMap = sanitizeFbxTexture(material.normalMap, false, () => {
-    material.normalMap = null;
-    material.needsUpdate = true;
-  });
-  material.roughness = 0.72;
-  material.metalness = 0.05;
-  material.envMapIntensity = 0.45;
-  material.transparent = false;
-  material.opacity = 1;
-  material.depthWrite = true;
-  material.side = THREE.FrontSide;
-  material.visible = true;
-  material.needsUpdate = true;
-  return material;
+  applyCommonPbrProps(material);
+  return { material, isHairOrAlpha };
 }
 
 function createDorsalPlateTexture(profile: KakaCharacterProfile): THREE.CanvasTexture {
@@ -1736,6 +1926,9 @@ export class Player {
     }
 
     this.proceduralRoot.add(this.pelvisGroup);
+    // Keep procedural runner hidden until FBX fails definitively (prevents flashing old mannequin on boot)
+    this.proceduralRoot.visible = false;
+    this.pelvisGroup.visible = false;
     this.bodyRoot.add(this.proceduralRoot);
     enableShadows(this.bodyRoot);
     this.group.add(this.bodyRoot);
@@ -1827,6 +2020,16 @@ export class Player {
 
   public hasExternalRunner(): boolean {
     return this.usingFbxRunner || this.gltfRoot !== null;
+  }
+
+  /**
+   * Reveals the procedural runner ONLY as an explicit fallback when loading the
+   * Mixamo FBX (and optional GLB) fails definitively.
+   */
+  public showProceduralFallback(): void {
+    if (this.hasExternalRunner()) return;
+    this.proceduralRoot.visible = true;
+    this.pelvisGroup.visible = true;
   }
 
   private applyFbxSkin(profile: KakaCharacterProfile): void {
@@ -1924,21 +2127,20 @@ export class Player {
     this.activeClipName = null;
     this.usingFbxRunner = false;
     this.rollClipDuration = SLIDE_DURATION;
-    this.proceduralRoot.visible = true;
-    this.pelvisGroup.visible = true;
+    this.proceduralRoot.visible = false;
+    this.pelvisGroup.visible = false;
   }
 
   /**
    * Attaches a real Mixamo FBX runner with mocap animations (run/jump/roll),
    * calibrated to 1.82 m height facing -Z, HDRI-safe PBR materials, root-motion
    * X/Z lock, and a live Los Kaka's dorsal plate anchored to Spine2.
-   * Returns false (and keeps the procedural runner visible) if the FBX contains
-   * no renderable mesh (e.g. exported from Mixamo as "Without Skin").
+   * Returns false if the FBX contains no renderable mesh (e.g. "Without Skin").
    */
   public attachFbxRunner(data: MixamoRunnerAssets): boolean {
     if (!hasRenderableMesh(data.model)) {
       console.warn(
-        '[Player] Mixamo FBX files contain skeleton/mocap only ("Without Skin", 0 meshes). Keeping procedural runner visible until a "With Skin" FBX is provided.'
+        '[Player] Mixamo FBX files contain skeleton/mocap only ("Without Skin", 0 meshes).'
       );
       return false;
     }
@@ -1948,16 +2150,21 @@ export class Player {
     const model = data.model;
     model.visible = true;
 
-    // Force visibility, disable frustum culling on SkinnedMeshes, enable shadows & sanitize FBX materials
+    // Force visibility, disable frustum culling on SkinnedMeshes, enable shadows & downscale/sanitize FBX materials
+    const texCtx = createFbxTextureConversionContext();
     const materialEntries: FbxMaterialEntry[] = [];
     const seenMaterials = new Set<THREE.Material>();
-    const registerMaterial = (mat: THREE.Material, meshName: string) => {
+    const registerMaterial = (
+      mat: THREE.Material,
+      meshName: string,
+      isHairOrAlpha: boolean
+    ) => {
       if (seenMaterials.has(mat) || !(mat instanceof THREE.MeshStandardMaterial)) return;
       seenMaterials.add(mat);
       materialEntries.push({
         material: mat,
         baseColor: mat.color.clone(),
-        role: classifyFbxMaterialRole(mat.name, meshName)
+        role: classifyFbxMaterialRole(mat.name, meshName, isHairOrAlpha)
       });
     };
 
@@ -1971,16 +2178,27 @@ export class Player {
         mesh.receiveShadow = true;
 
         if (Array.isArray(mesh.material)) {
-          mesh.material = mesh.material.map((m) => convertFbxMaterialToPbr(m));
-          for (const m of mesh.material) {
-            registerMaterial(m, mesh.name);
+          const converted = mesh.material.map((m) =>
+            convertFbxMaterialToPbr(m, mesh.name, texCtx)
+          );
+          mesh.material = converted.map((c) => c.material);
+          for (const c of converted) {
+            registerMaterial(c.material, mesh.name, c.isHairOrAlpha);
           }
         } else {
-          mesh.material = convertFbxMaterialToPbr(mesh.material);
-          registerMaterial(mesh.material, mesh.name);
+          const converted = convertFbxMaterialToPbr(mesh.material, mesh.name, texCtx);
+          mesh.material = converted.material;
+          registerMaterial(converted.material, mesh.name, converted.isHairOrAlpha);
         }
       }
     });
+
+    // Dispose original oversized textures after every material has been converted
+    for (const oldTex of texCtx.toDispose) {
+      oldTex.dispose();
+    }
+    texCtx.toDispose.clear();
+    texCtx.cache.clear();
 
     // Auto-scale to 1.82 m height (fallback 0.01 if height === 0 or NaN), face -Z, feet at y = 0
     const wrapper = new THREE.Group();

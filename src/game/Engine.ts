@@ -76,6 +76,7 @@ export class Engine {
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private fallbackSky: Sky | null = null;
   private isDestroyed = false;
+  private isLoadingAssets = true;
 
   private readonly playerCenter = new THREE.Vector3();
   private readonly impactPos = new THREE.Vector3();
@@ -234,9 +235,10 @@ export class Engine {
     this.hud.setMuted(this.audio.isMuted());
     this.hud.setRecords(this.bestMeters, this.totalCoins);
     this.hud.setState('READY');
+    this.hud.setLoadingProgress(2, 'Preparando personaje y ciudad...');
 
     // Load Mixamo FBX runner, photographic HDRI (sky.hdr) & optional offline GLB models
-    void this.loadRealAssetsAsync();
+    void this.loadRealAssetsAsync(initialCharacter);
 
     // Touch swipe & keyboard input
     this.input = new InputController(canvas, {
@@ -739,12 +741,13 @@ export class Engine {
   }
 
   /**
-   * Loads the Mixamo FBX mocap runner bundle immediately (independent from HDRI/GLB),
-   * the offline CC0 photographic HDRI (./assets/env/sky.hdr), and optional offline GLB
-   * models (runner/train/car), updating the READY screen diagnostic footer with exact status.
+   * Loads the Mixamo FBX mocap runner bundle (reporting progress to the loading overlay),
+   * attaches the saved Los Kaka's skin/accessories, precompiles shaders/textures on GPU,
+   * and reveals READY cleanly without ever flashing the procedural fallback unless FBX fails.
    */
-  private async loadRealAssetsAsync(): Promise<void> {
+  private async loadRealAssetsAsync(savedCharacter: string): Promise<void> {
     this.hud.setModelStatus('Modelo: Cargando Mixamo FBX...', 'loading');
+    this.hud.setLoadingProgress(4, 'Preparando personaje y ciudad...');
 
     const hdrPromise = this.assets.loadHdrEnvironment(DEFAULT_SKY_HDR_PATH).then((hdrTexture) => {
       if (this.isDestroyed || !hdrTexture) return;
@@ -779,10 +782,15 @@ export class Engine {
     let fbxFallbackReason = 'FBX no disponible';
 
     try {
-      const mixamoResult = await this.assets.loadMixamoRunner();
+      const mixamoResult = await this.assets.loadMixamoRunner((pct, label) => {
+        if (!this.isDestroyed) {
+          this.hud.setLoadingProgress(pct, label);
+        }
+      });
       if (this.isDestroyed) return;
 
       if (mixamoResult.model && !mixamoResult.error) {
+        this.hud.setLoadingProgress(92, 'Optimizando texturas...');
         fbxAttached = this.player.attachFbxRunner({
           model: mixamoResult.model,
           clips: mixamoResult.clips,
@@ -790,6 +798,7 @@ export class Engine {
           boneCount: mixamoResult.boneCount
         });
         if (fbxAttached) {
+          this.player.setCharacter(savedCharacter);
           this.hud.setModelStatus('Modelo: Mixamo 3D OK', 'ok');
         } else {
           fbxFallbackReason = 'FBX sin malla';
@@ -799,28 +808,63 @@ export class Engine {
         fbxFallbackReason = mixamoResult.error ?? 'error al cargar FBX';
         this.hud.setModelStatus(`Modelo: Fallback (${fbxFallbackReason})`, 'fallback');
       }
+
+      const optionalModels = await optionalModelsPromise.catch(() => null);
+      if (this.isDestroyed) return;
+
+      if (!fbxAttached) {
+        if (optionalModels?.runner) {
+          this.player.attachGltfModel(optionalModels.runner);
+          this.hud.setModelStatus('Modelo: GLB OK (fallback FBX)', 'ok');
+        } else {
+          this.player.showProceduralFallback();
+        }
+        this.player.setCharacter(savedCharacter);
+      }
+
+      if (optionalModels?.train) {
+        this.track.attachTrainGltfModel(optionalModels.train);
+      }
+      if (optionalModels?.car) {
+        this.city.attachCarGltfModel(optionalModels.car);
+      }
+
+      // Give HDRI a brief bounded window so sky/reflections are compiled before READY appears
+      await Promise.race([
+        hdrPromise.catch(() => {}),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 800))
+      ]);
+      if (this.isDestroyed) return;
+
+      // Evaluate initial pose & precompile all shaders/textures in GPU before dismissing loader
+      this.hud.setLoadingProgress(97, 'Compilando gráficos...');
+      this.player.update(0, 0, false);
+      try {
+        this.renderer.compile(this.scene, this.camera);
+        this.composer.render();
+      } catch (compileErr) {
+        console.warn('[Engine] GPU precompile warning:', compileErr);
+      }
     } catch (err) {
       if (this.isDestroyed) return;
       fbxFallbackReason = err instanceof Error ? err.message.slice(0, 60) : 'error inesperado';
       console.warn('[Engine] Mixamo FBX load failed:', err);
       this.hud.setModelStatus(`Modelo: Fallback (${fbxFallbackReason})`, 'fallback');
+      this.player.showProceduralFallback();
+      this.player.setCharacter(savedCharacter);
+    } finally {
+      if (!this.isDestroyed) {
+        if (!this.player.hasExternalRunner()) {
+          this.player.showProceduralFallback();
+        }
+        this.isLoadingAssets = false;
+        this.hud.setLoadingProgress(100, '¡Listo!');
+        this.hud.setLoadingComplete();
+        this.hud.setState(this.state);
+      }
     }
 
-    const optionalModels = await optionalModelsPromise;
-    if (this.isDestroyed) return;
-
-    if (!fbxAttached && optionalModels.runner) {
-      this.player.attachGltfModel(optionalModels.runner);
-      this.hud.setModelStatus('Modelo: GLB OK (fallback FBX)', 'ok');
-    }
-    if (optionalModels.train) {
-      this.track.attachTrainGltfModel(optionalModels.train);
-    }
-    if (optionalModels.car) {
-      this.city.attachCarGltfModel(optionalModels.car);
-    }
-
-    await hdrPromise;
+    await hdrPromise.catch(() => {});
   }
 
   private setupLights(): THREE.DirectionalLight {
@@ -884,6 +928,7 @@ export class Engine {
   };
 
   public start(): void {
+    if (this.isLoadingAssets) return;
     if (this.state === 'READY') {
       this.audio.unlock();
       this.audio.preloadCustomAudio();
