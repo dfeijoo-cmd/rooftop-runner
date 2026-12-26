@@ -12,22 +12,33 @@ import { CoinManager, type CollectibleType, type PowerUpType } from './CoinManag
 import { HapticsManager } from './HapticsManager';
 import { InputController } from './InputController';
 import { ParticleSystem } from './ParticleSystem';
-import { Player, type LaneIndex } from './Player';
+import { LANE_WIDTH, Player, type LaneIndex, type PlayerBounds } from './Player';
 import { TextureFactory } from './TextureFactory';
 import { TrackManager } from './TrackManager';
-import { Hud, type ActivePowerUpHudItem, type GameState } from '../ui/Hud';
+import {
+  ARCADE_PHRASES,
+  Hud,
+  type ActivePowerUpHudItem,
+  type GameState,
+  type SpeedLinesMode
+} from '../ui/Hud';
 
-const INITIAL_SPEED = 16;
-const MAX_SPEED = 34;
-const SPEED_RAMP_PER_SEC = 0.24;
+const INITIAL_SPEED = 17.5;
+const MAX_SPEED = 40;
+const SPEED_RAMP_PER_SEC = 0.42;
 const MAX_DT = 0.05;
 const BASE_FOV = 70;
-const MAX_FOV = 80;
+const MAX_FOV = 84;
 
 const MAGNET_DURATION = 8.0;
 const SUPER_JUMP_DURATION = 8.0;
 const JETPACK_DURATION = 6.0;
-const FEVER_DURATION = 6.0;
+const FEVER_DURATION = 6.5;
+const HIT_STOP_DURATION = 0.055;
+const NEAR_MISS_DISTANCE = 2.8;
+const NEAR_MISS_POINTS = 15;
+const NEAR_MISS_FEVER_BONUS = 0.2;
+const COMBO_WINDOW = 3.2;
 
 const POWERUP_BURST_COLORS: Record<PowerUpType, number> = {
   magnet: 0xef4444,
@@ -69,6 +80,14 @@ export class Engine {
   private readonly playerCenter = new THREE.Vector3();
   private readonly impactPos = new THREE.Vector3();
   private readonly feetPos = new THREE.Vector3();
+  private readonly probeBounds: PlayerBounds = {
+    minX: 0,
+    maxX: 0,
+    minY: 0,
+    maxY: 0,
+    minZ: 0,
+    maxZ: 0
+  };
   private state: GameState = 'READY';
   private rafId: number | null = null;
   private lastTime = 0;
@@ -81,8 +100,9 @@ export class Engine {
   private cameraShake = 0;
   private cameraRoll = 0;
   private prevPlayerX = 0;
+  private hitStopTimer = 0;
 
-  // Active Power-Ups, Fever Kaka's x2, milestones & biome tracking
+  // Active Power-Ups, Fever Kaka's, combos, near-miss, milestones & biome tracking
   private magnetTimer = 0;
   private shieldActive = false;
   private superJumpTimer = 0;
@@ -92,9 +112,24 @@ export class Engine {
   private feverCharge = 0;
   private feverTimer = 0;
   private footTrailCooldown = 0;
-  private nextMilestoneMeters = 250;
+  private nextMilestoneMeters = 100;
   private lastAnnouncedBiome: CityBiome = 'avenue';
   private readonly activePowerUpHudBuffer: ActivePowerUpHudItem[] = [];
+
+  // Combo, near-miss & arcade callout rotation state
+  private comboCount = 0;
+  private comboTimer = 0;
+  private lastComboTier = 1;
+  private coinsSinceCallout = 0;
+  private snackPhraseCursor = 0;
+  private streakPhraseCursor = 0;
+  private nearMissPhraseCursor = 0;
+  private milestonePhraseCursor = 0;
+  private dodgePrevLane: LaneIndex = 0;
+  private dodgeLaneWindow = 0;
+  private dodgeJumpWindow = 0;
+  private dodgeSlideWindow = 0;
+  private nearMissCooldown = 0;
 
   constructor(canvas: HTMLCanvasElement, uiContainer: HTMLElement) {
     this.audio = new AudioManager();
@@ -208,6 +243,8 @@ export class Engine {
         const prevLane = this.player.lane;
         this.player.moveLeft();
         if (this.player.lane !== prevLane) {
+          this.dodgePrevLane = prevLane;
+          this.dodgeLaneWindow = 0.24;
           this.audio.playLaneChange();
           this.haptics.light();
         }
@@ -217,6 +254,8 @@ export class Engine {
         const prevLane = this.player.lane;
         this.player.moveRight();
         if (this.player.lane !== prevLane) {
+          this.dodgePrevLane = prevLane;
+          this.dodgeLaneWindow = 0.24;
           this.audio.playLaneChange();
           this.haptics.light();
         }
@@ -226,6 +265,7 @@ export class Engine {
         const wasGrounded = this.player.isGrounded;
         this.player.jump();
         if (wasGrounded && !this.player.isGrounded) {
+          this.dodgeJumpWindow = 0.34;
           this.audio.playJump();
           this.haptics.medium();
         }
@@ -236,6 +276,9 @@ export class Engine {
         const wasGrounded = this.player.isGrounded;
         this.player.slide();
         if (!this.player.jetpackActive && (!wasGrounded || (this.player.isSliding && !wasSliding))) {
+          if (this.player.isSliding && !wasSliding) {
+            this.dodgeSlideWindow = 0.3;
+          }
           this.audio.playSlide();
         }
       },
@@ -250,6 +293,149 @@ export class Engine {
 
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  private getComboMultiplier(): number {
+    if (this.comboCount >= 30) return 5;
+    if (this.comboCount >= 15) return 3;
+    if (this.comboCount >= 6) return 2;
+    return 1;
+  }
+
+  private nextSnackPhrase(): string {
+    const phrase = ARCADE_PHRASES.snack[this.snackPhraseCursor % ARCADE_PHRASES.snack.length];
+    this.snackPhraseCursor++;
+    return phrase;
+  }
+
+  private nextStreakPhrase(): string {
+    const phrase = ARCADE_PHRASES.streak[this.streakPhraseCursor % ARCADE_PHRASES.streak.length];
+    this.streakPhraseCursor++;
+    return phrase;
+  }
+
+  private nextNearMissPhrase(): string {
+    const phrase =
+      ARCADE_PHRASES.nearmiss[this.nearMissPhraseCursor % ARCADE_PHRASES.nearmiss.length];
+    this.nearMissPhraseCursor++;
+    return phrase;
+  }
+
+  private registerComboHit(amount = 1): number {
+    this.comboCount += amount;
+    this.comboTimer = COMBO_WINDOW;
+    const mult = this.getComboMultiplier();
+    this.hud.updateCombo(mult, this.comboCount, 1);
+
+    if (mult > this.lastComboTier) {
+      this.lastComboTier = mult;
+      if (mult === 5) {
+        this.hud.showArcadeCallout("¡FIEBRE KAKA'S x5!", 'fever');
+      } else if (mult === 3) {
+        this.hud.showArcadeCallout('LA GORDA!! 🔥', 'hype');
+      } else if (mult === 2) {
+        this.hud.showArcadeCallout('¡COMBO x2! ⚡', 'hype');
+      }
+    }
+    return mult;
+  }
+
+  private addFeverCharge(baseAmount: number, burstPos: THREE.Vector3): void {
+    if (this.feverTimer > 0) return;
+    const profile = this.player.getProfile();
+    this.feverCharge = Math.min(1, this.feverCharge + baseAmount * profile.feverChargeMultiplier);
+    if (this.feverCharge >= 1) {
+      this.igniteFever(burstPos);
+    }
+  }
+
+  private igniteFever(burstPos: THREE.Vector3): void {
+    const profile = this.player.getProfile();
+    this.feverTimer = FEVER_DURATION;
+    this.feverCharge = 1;
+    this.hitStopTimer = HIT_STOP_DURATION;
+    this.cameraShake = Math.max(this.cameraShake, 0.66);
+
+    this.particles.spawnExplosion(burstPos, 0xf5c418);
+    this.particles.spawnCoinFountain(burstPos);
+    this.audio.playExplosion();
+    this.audio.playFeverStart();
+    this.haptics.medium();
+
+    // Immediately rain 3 parallel lanes of coins ahead of the runner
+    this.coins.spawnFeverRain(-22, 10, 1.85);
+
+    this.hud.showCollectToast("🔥 ¡FIEBRE KAKA'S x2!", 'fever');
+    this.hud.showArcadeCallout("¡FIEBRE KAKA'S x5!", 'fever');
+    this.hud.showArcadeCallout('¡LLUVIA DE MONEDAS!', 'jackpot');
+    this.hud.showCollectToast(profile.cheerPhrase, 'cheer');
+  }
+
+  private triggerNearMiss(): void {
+    this.nearMissCooldown = 0.72;
+    this.dodgeLaneWindow = 0;
+    this.dodgeJumpWindow = 0;
+    this.dodgeSlideWindow = 0;
+
+    this.runCoins += NEAR_MISS_POINTS;
+    this.registerComboHit(3);
+    this.audio.playNearMiss();
+    this.haptics.light();
+    this.cameraShake = Math.max(this.cameraShake, 0.16);
+
+    this.impactPos.set(this.player.x, this.player.y + 0.6, this.player.group.position.z);
+    this.particles.emitCoinBurst(this.impactPos, 0x38bdf8);
+
+    const phrase = this.nextNearMissPhrase();
+    this.hud.showArcadeCallout(phrase, 'nearmiss');
+    this.addFeverCharge(NEAR_MISS_FEVER_BONUS, this.impactPos);
+    this.hud.updateScore(this.distance, this.runCoins);
+  }
+
+  private checkNearMiss(bounds: PlayerBounds, prevY: number): void {
+    if (this.nearMissCooldown > 0 || this.postSaveGraceTimer > 0) return;
+
+    // 1. Lane-change dodge within 2.8 u of a train or barrier in the previous lane
+    if (this.dodgeLaneWindow > 0) {
+      const prevLaneX = this.dodgePrevLane * LANE_WIDTH;
+      this.probeBounds.minX = prevLaneX - 0.36;
+      this.probeBounds.maxX = prevLaneX + 0.36;
+      this.probeBounds.minY = bounds.minY;
+      this.probeBounds.maxY = bounds.maxY;
+      this.probeBounds.minZ = bounds.minZ - NEAR_MISS_DISTANCE;
+      this.probeBounds.maxZ = bounds.maxZ + 0.45;
+      if (this.track.resolveCollision(this.probeBounds, prevY).crashed) {
+        this.triggerNearMiss();
+        return;
+      }
+    }
+
+    // 2. Jump dodge within 2.8 u of a barrier or train front at ground height
+    if (this.dodgeJumpWindow > 0 && !this.player.isGrounded) {
+      this.probeBounds.minX = bounds.minX;
+      this.probeBounds.maxX = bounds.maxX;
+      this.probeBounds.minY = this.player.groundY;
+      this.probeBounds.maxY = this.player.groundY + 1.65;
+      this.probeBounds.minZ = bounds.minZ - NEAR_MISS_DISTANCE;
+      this.probeBounds.maxZ = bounds.maxZ + 0.35;
+      if (this.track.resolveCollision(this.probeBounds, this.player.groundY).crashed) {
+        this.triggerNearMiss();
+        return;
+      }
+    }
+
+    // 3. Slide dodge within 2.8 u underneath a high barrier
+    if (this.dodgeSlideWindow > 0 && this.player.isSliding) {
+      this.probeBounds.minX = bounds.minX;
+      this.probeBounds.maxX = bounds.maxX;
+      this.probeBounds.minY = this.player.groundY;
+      this.probeBounds.maxY = this.player.groundY + 1.72;
+      this.probeBounds.minZ = bounds.minZ - NEAR_MISS_DISTANCE;
+      this.probeBounds.maxZ = bounds.maxZ + 0.35;
+      if (this.track.resolveCollision(this.probeBounds, this.player.groundY).crashed) {
+        this.triggerNearMiss();
+      }
+    }
   }
 
   private handleCollect(
@@ -276,38 +462,45 @@ export class Engine {
       triggerCheer = true;
     }
 
-    // Apply Fever x2 and Super Jump x2 multipliers
-    const activeMult = (this.feverTimer > 0 ? 2 : 1) * (this.superJumpTimer > 0 ? 2 : 1);
-    const totalPoints = adjustedPoints * activeMult;
+    const comboWeight = type === 'jackpot' ? 5 : type && type !== 'coin' ? 2 : 1;
+    const comboMult = this.registerComboHit(comboWeight);
+
+    // Apply Fever x2, Super Jump x2, and dynamic Combo multiplier
+    const feverMult = this.feverTimer > 0 ? 2 : 1;
+    const superJumpMult = this.superJumpTimer > 0 ? 2 : 1;
+    const totalPoints =
+      type === 'jackpot'
+        ? adjustedPoints * feverMult
+        : adjustedPoints * feverMult * superJumpMult * comboMult;
 
     this.runCoins += totalPoints;
-    this.audio.playCoin();
 
     // Emit crisp fine burst right around the item's world position (NOT over player's back)
     const burstPos = itemPos ?? this.player.getCollectCenter(this.playerCenter);
     const accentHex =
-      type === 'football'
-        ? 0x004d98
-        : type === 'volleyball'
-          ? 0xf5c418
-          : type === 'pizza' || type === 'burger'
-            ? 0xff7b24
-            : undefined;
+      type === 'jackpot'
+        ? 0xf5c418
+        : type === 'football'
+          ? 0x004d98
+          : type === 'volleyball'
+            ? 0xf5c418
+            : type === 'pizza' || type === 'burger'
+              ? 0xff7b24
+              : undefined;
     this.particles.emitCoinBurst(burstPos, accentHex);
 
-    // Charge Fever Kaka's x2 meter (KITO passive charges +35% faster)
-    if (this.feverTimer <= 0) {
-      const baseCharge = type && type !== 'coin' ? 0.14 : 0.04;
-      this.feverCharge = Math.min(1, this.feverCharge + baseCharge * profile.feverChargeMultiplier);
-      if (this.feverCharge >= 1) {
-        this.feverTimer = FEVER_DURATION;
-        this.hud.showCollectToast("🔥 ¡FIEBRE KAKA'S x2!", 'fever');
-        this.hud.showCollectToast(profile.cheerPhrase, 'cheer');
-        this.haptics.medium();
-      }
-    }
-
-    if (type && type !== 'coin') {
+    if (type === 'jackpot') {
+      // Kaka's Surprise Box (+25): golden explosion + coin fountain + jackpot fanfare
+      this.particles.spawnExplosion(burstPos, 0xf5c418);
+      this.particles.spawnCoinFountain(burstPos);
+      this.audio.playJackpot();
+      this.haptics.medium();
+      this.cameraShake = Math.max(this.cameraShake, 0.44);
+      this.hud.showCollectToast(`+${totalPoints} JACKPOT`, 'jackpot');
+      this.hud.showArcadeCallout('LA GORDA!! +25', 'jackpot');
+      this.addFeverCharge(0.32, burstPos);
+    } else if (type && type !== 'coin') {
+      this.audio.playCoin();
       this.haptics.medium();
       const itemTag =
         type === 'pizza'
@@ -319,14 +512,42 @@ export class Engine {
               : 'VOLEY';
       const formattedLabel = `+${totalPoints} ${itemTag}`;
       this.hud.showCollectToast(formattedLabel, type);
+
+      if (type === 'pizza' || type === 'burger') {
+        this.hud.showArcadeCallout(this.nextSnackPhrase(), 'snack');
+      } else if (type === 'football') {
+        this.hud.showArcadeCallout(
+          this.streakPhraseCursor % 2 === 0 ? '¡VISCA EL BARÇA!' : this.nextStreakPhrase(),
+          'barca'
+        );
+      } else {
+        this.hud.showArcadeCallout(this.nextStreakPhrase(), 'hype');
+      }
+
       if (triggerCheer && this.feverTimer <= 0) {
         this.hud.showCollectToast(profile.cheerPhrase, 'cheer');
       }
+      this.addFeverCharge(0.14, burstPos);
     } else {
+      this.audio.playCoin();
       this.haptics.light();
       if (baseLabel) {
         this.hud.showCollectToast(baseLabel, type);
       }
+      this.coinsSinceCallout++;
+      if (this.coinsSinceCallout >= 15) {
+        this.coinsSinceCallout = 0;
+        const phrase = this.nextStreakPhrase();
+        const style = phrase.includes('BARÇA')
+          ? 'barca'
+          : phrase.includes('FIEBRE')
+            ? 'fever'
+            : phrase.includes('LLUVIA')
+              ? 'jackpot'
+              : 'hype';
+        this.hud.showArcadeCallout(phrase, style);
+      }
+      this.addFeverCharge(0.04, burstPos);
     }
 
     this.hud.updateScore(this.distance, this.runCoins);
@@ -339,25 +560,30 @@ export class Engine {
     this.audio.playCoin();
     this.haptics.medium();
     this.particles.emitPowerUpBurst(itemPos, POWERUP_BURST_COLORS[type]);
+    this.registerComboHit(3);
 
     if (type === 'magnet') {
       this.magnetTimer = MAGNET_DURATION;
       this.hud.showCollectToast('🧲 ¡IMÁN 8s!', 'powerup');
+      this.hud.showArcadeCallout('¡LLUVIA DE MONEDAS!', 'jackpot');
     } else if (type === 'shield') {
       this.shieldActive = true;
       this.player.setShieldActive(true);
       this.hud.showCollectToast('🛡️ ¡ESCUDO ACTIVO!', 'powerup');
+      this.hud.showArcadeCallout('¡ESTÁN WASHED TODOS!', 'barca');
     } else if (type === 'superjump') {
       this.superJumpTimer = SUPER_JUMP_DURATION;
       this.player.setSuperJumpActive(true);
       this.hud.showCollectToast('👟 ¡SUPER SALTO x2!', 'powerup');
+      this.hud.showArcadeCallout('LA GORDA!! 🔥', 'hype');
     } else if (type === 'jetpack') {
       this.jetpackTimer = JETPACK_DURATION;
       this.jetpackSpawnCooldown = 0.08;
       this.player.setJetpackActive(true);
       this.hud.showCollectToast('🚀 ¡JETPACK!', 'powerup');
-      // Spawn immediate aerial coin & ball row ahead of the soaring runner
-      this.coins.spawnJetpackWave(this.player.lane, -24, 7, 2.6);
+      this.hud.showArcadeCallout('¡LLUVIA DE MONEDAS!', 'fever');
+      // Spawn immediate aerial coin & ball rain ahead of the soaring runner
+      this.coins.spawnJetpackWave(this.player.lane, -24, 10, 2.1);
     }
 
     this.hud.showCollectToast(profile.cheerPhrase, 'cheer');
@@ -405,9 +631,19 @@ export class Engine {
     this.postSaveGraceTimer = 0;
     this.feverCharge = 0;
     this.feverTimer = 0;
+    this.hitStopTimer = 0;
     this.footTrailCooldown = 0;
-    this.nextMilestoneMeters = 250;
+    this.nextMilestoneMeters = 100;
     this.lastAnnouncedBiome = 'avenue';
+
+    this.comboCount = 0;
+    this.comboTimer = 0;
+    this.lastComboTier = 1;
+    this.coinsSinceCallout = 0;
+    this.dodgeLaneWindow = 0;
+    this.dodgeJumpWindow = 0;
+    this.dodgeSlideWindow = 0;
+    this.nearMissCooldown = 0;
 
     const profile = this.player.getProfile();
     this.shieldActive = profile.startsWithShield;
@@ -416,6 +652,8 @@ export class Engine {
     this.player.setJetpackActive(false);
 
     this.hud.updateFever(0, false);
+    this.hud.updateCombo(1, 0, 0);
+    this.hud.updateSpeedLines(0, 'normal');
     this.syncPowerUpHud();
 
     if (this.shieldActive) {
@@ -658,14 +896,18 @@ export class Engine {
 
   private triggerGameOver(): void {
     this.state = 'GAME_OVER';
-    this.cameraShake = 0.58;
+    this.cameraShake = 0.68;
+    this.hitStopTimer = 0;
     this.audio.resetStreak();
     this.audio.playCrash();
+    this.audio.playExplosion();
     this.haptics.error();
 
     this.impactPos.set(this.player.x, this.player.y, this.player.group.position.z);
     this.particles.emitCrashBurst(this.impactPos);
+    this.particles.spawnExplosion(this.impactPos, 0xff4d1a);
 
+    const profile = this.player.getProfile();
     const finalMeters = Math.floor(this.distance);
     const isNewBest = finalMeters > this.bestMeters;
     if (isNewBest) {
@@ -679,7 +921,8 @@ export class Engine {
       this.runCoins,
       this.bestMeters,
       this.totalCoins,
-      isNewBest
+      isNewBest,
+      profile.name
     );
   }
 
@@ -706,7 +949,7 @@ export class Engine {
     }
 
     if (this.state === 'GAME_OVER') {
-      // Settle impact shake and finish lingering crash particles
+      // Settle impact shake and finish lingering crash & explosion particles
       this.particles.update(dt, 0, false, this.player.x, this.player.y);
       if (this.cameraShake > 0.001) {
         this.cameraShake = Math.max(0, this.cameraShake - dt * 1.9);
@@ -718,11 +961,61 @@ export class Engine {
       return;
     }
 
-    // PLAYING state — tick active timers (Power-Ups, Fever x2, safe descent grace)
+    // Cinematic micro hit-stop (0.055 s) on brutal explosions (Shield save / Fever ignition)
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+      this.particles.update(dt * 0.35, 0, false, this.player.x * 0.55, this.player.y * 0.5);
+      if (this.cameraShake > 0.001) {
+        const sx = (Math.random() - 0.5) * this.cameraShake;
+        const sy = (Math.random() - 0.5) * this.cameraShake;
+        const airHeight = Math.max(0, this.player.y - this.player.groundY);
+        this.camera.position.set(
+          this.player.x * 0.58 + sx,
+          3.42 + this.player.groundY * 0.96 + airHeight * 0.52 + sy,
+          this.jetpackTimer > 0 ? 6.4 : 5.6
+        );
+        this.camera.lookAt(
+          this.player.x * 0.46,
+          this.player.groundY * 0.92 + airHeight * 0.52 + 2.55,
+          -28
+        );
+      }
+      return;
+    }
+
+    // PLAYING state — tick active timers (Power-Ups, Fever, combos, near-miss windows)
     const profile = this.player.getProfile();
 
     if (this.postSaveGraceTimer > 0) {
       this.postSaveGraceTimer = Math.max(0, this.postSaveGraceTimer - dt);
+    }
+
+    if (this.dodgeLaneWindow > 0) {
+      this.dodgeLaneWindow = Math.max(0, this.dodgeLaneWindow - dt);
+    }
+    if (this.dodgeJumpWindow > 0) {
+      this.dodgeJumpWindow = Math.max(0, this.dodgeJumpWindow - dt);
+    }
+    if (this.dodgeSlideWindow > 0) {
+      this.dodgeSlideWindow = Math.max(0, this.dodgeSlideWindow - dt);
+    }
+    if (this.nearMissCooldown > 0) {
+      this.nearMissCooldown = Math.max(0, this.nearMissCooldown - dt);
+    }
+
+    if (this.comboTimer > 0) {
+      this.comboTimer = Math.max(0, this.comboTimer - dt);
+      if (this.comboTimer === 0) {
+        this.comboCount = 0;
+        this.lastComboTier = 1;
+        this.hud.updateCombo(1, 0, 0);
+      } else {
+        this.hud.updateCombo(
+          this.getComboMultiplier(),
+          this.comboCount,
+          this.comboTimer / COMBO_WINDOW
+        );
+      }
     }
 
     if (this.magnetTimer > 0) {
@@ -740,9 +1033,9 @@ export class Engine {
       this.jetpackTimer = Math.max(0, this.jetpackTimer - dt);
       this.jetpackSpawnCooldown -= dt;
       if (this.jetpackSpawnCooldown <= 0 && this.jetpackTimer > 0.65) {
-        this.jetpackSpawnCooldown = 0.68;
+        this.jetpackSpawnCooldown = 0.58;
         const nextLane = ([-1, 0, 1] as readonly LaneIndex[])[Math.floor(Math.random() * 3)];
-        this.coins.spawnJetpackWave(nextLane, -46, 6, 2.6);
+        this.coins.spawnJetpackWave(nextLane, -46, 10, 2.1);
       }
       if (this.jetpackTimer === 0) {
         this.player.setJetpackActive(false);
@@ -757,18 +1050,26 @@ export class Engine {
     this.hud.updateFever(this.feverCharge, this.feverTimer > 0);
     this.syncPowerUpHud();
 
-    // Base speed ramp + smooth extra boost during Fever x2 & Jetpack flight
+    // Intense adrenaline speed ramp + extra boost during Fever & Jetpack flight
     this.speed = Math.min(MAX_SPEED, this.speed + SPEED_RAMP_PER_SEC * dt);
-    const feverBonusSpeed = this.feverTimer > 0 ? 3.5 : 0;
-    const jetpackBonusSpeed = this.jetpackTimer > 0 ? 7.0 : 0;
+    const feverBonusSpeed = this.feverTimer > 0 ? 4.8 : 0;
+    const jetpackBonusSpeed = this.jetpackTimer > 0 ? 8.0 : 0;
     const effectiveSpeed = this.speed + feverBonusSpeed + jetpackBonusSpeed;
 
     this.distance += effectiveSpeed * dt;
 
-    // Personalized character cheer every 250 m milestone
+    // Frequent arcade callouts every 100 m milestone
     if (this.distance >= this.nextMilestoneMeters) {
-      this.nextMilestoneMeters += 250;
-      this.hud.showCollectToast(profile.cheerPhrase, 'cheer');
+      this.nextMilestoneMeters += 100;
+      const idx = this.milestonePhraseCursor++;
+      if (idx % 3 === 0) {
+        this.hud.showCollectToast(profile.cheerPhrase, 'cheer');
+        this.hud.showArcadeCallout('¡ESTÁN WASHED TODOS!', 'hype');
+      } else if (idx % 3 === 1) {
+        this.hud.showArcadeCallout('LA GORDA!! 🔥', 'fever');
+      } else {
+        this.hud.showArcadeCallout('¡VISCA EL BARÇA!', 'barca');
+      }
     }
 
     this.track.update(dt, effectiveSpeed);
@@ -781,8 +1082,11 @@ export class Engine {
       this.hud.showCollectToast(BIOME_TOAST_LABELS[activeBiome], 'zone');
     }
 
-    // Sync newly generated coin & Power-Up patterns from track
-    this.coins.syncSpawns(this.track.getSafeCoinSpawns(), this.distance);
+    // Sync newly generated coin, Jackpot & Power-Up patterns (2-3 parallel lanes on Fever/Magnet)
+    this.coins.syncSpawns(this.track.getSafeCoinSpawns(), this.distance, {
+      feverActive: this.feverTimer > 0,
+      magnetActive: this.magnetTimer > 0
+    });
 
     // Capture pre-step airborne state to trigger landing particles & micro-shake
     const wasGrounded = this.player.isGrounded;
@@ -802,23 +1106,29 @@ export class Engine {
         if (this.postSaveGraceTimer > 0) {
           this.track.clearObstaclesNearPlayer(this.player.group.position.z);
         } else if (this.shieldActive) {
-          // Shield absorbs 1 impact: clear struck obstacle, camera shake, spark burst & cheer!
+          // Shield absorbs 1 impact: 3D explosion, shockwave, hit-stop, camera shake & callout!
           this.shieldActive = false;
           this.player.setShieldActive(false);
-          this.postSaveGraceTimer = 0.45;
+          this.postSaveGraceTimer = 0.5;
           this.track.clearObstaclesNearPlayer(this.player.group.position.z);
-          this.cameraShake = 0.46;
-          this.audio.playCrash();
+          this.cameraShake = 0.72;
+          this.hitStopTimer = HIT_STOP_DURATION;
+          this.audio.playExplosion();
           this.haptics.medium();
           this.impactPos.set(this.player.x, this.player.y, this.player.group.position.z);
           this.particles.emitShieldBreakBurst(this.impactPos);
+          this.particles.spawnExplosion(this.impactPos, 0x38bdf8);
           this.hud.showCollectToast('🛡️ ¡ESCUDO SALVADO!', 'powerup');
+          this.hud.showArcadeCallout('¡NO ESTOY WASHED!', 'nearmiss');
           this.hud.showCollectToast(profile.cheerPhrase, 'cheer');
           this.syncPowerUpHud();
         } else {
           this.triggerGameOver();
           return;
         }
+      } else {
+        // Survived cleanly — check for close-call Near-Miss (< 2.8 u) dodge!
+        this.checkNearMiss(bounds, prevY);
       }
 
       // Keep player snapped upward when climbing ramp smoothly
@@ -902,6 +1212,18 @@ export class Engine {
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 4.5);
       this.camera.updateProjectionMatrix();
     }
+
+    // Drive HUD peripheral Speed Lines overlay progressively above medium speed & during Fever/Jetpack
+    const speedLinesMode: SpeedLinesMode =
+      this.jetpackTimer > 0 ? 'jetpack' : this.feverTimer > 0 ? 'fever' : 'normal';
+    const baseLinesIntensity = THREE.MathUtils.clamp((effectiveSpeed - 21) / 17, 0, 0.85);
+    const speedLinesIntensity =
+      speedLinesMode === 'jetpack'
+        ? 1.0
+        : speedLinesMode === 'fever'
+          ? Math.max(0.88, baseLinesIntensity)
+          : baseLinesIntensity;
+    this.hud.updateSpeedLines(speedLinesIntensity, speedLinesMode);
 
     const targetRoll = THREE.MathUtils.clamp(-lateralSpeed * 0.0042, -0.042, 0.042);
     this.cameraRoll += (targetRoll - this.cameraRoll) * Math.min(1, dt * 9);

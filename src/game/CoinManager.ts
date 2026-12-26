@@ -3,7 +3,7 @@ import { LANE_WIDTH } from './Player';
 import { TextureFactory } from './TextureFactory';
 import type { CoinSpawnPattern } from './TrackManager';
 
-export type SpecialCollectibleType = 'pizza' | 'burger' | 'football' | 'volleyball';
+export type SpecialCollectibleType = 'pizza' | 'burger' | 'football' | 'volleyball' | 'jackpot';
 export type CollectibleType = 'coin' | SpecialCollectibleType;
 export type PowerUpType = 'magnet' | 'shield' | 'superjump' | 'jetpack';
 
@@ -24,21 +24,27 @@ export interface CoinUpdateOptions {
   magnetRadiusMultiplier?: number;
 }
 
-const COIN_POOL_SIZE = 180;
-const SPECIAL_PER_TYPE = 8;
+export interface CoinSyncOptions {
+  feverActive?: boolean;
+  magnetActive?: boolean;
+}
+
+const COIN_POOL_SIZE = 360;
+const SPECIAL_PER_TYPE = 12;
+const JACKPOT_POOL_SIZE = 4;
 const POWERUP_PER_TYPE = 2;
 const RECYCLE_Z = 18;
-const MAGNET_RADIUS = 1.85;
-const SPECIAL_MAGNET_RADIUS = 2.25;
-const POWERUP_MAGNET_RADIUS = 11.8;
-const COLLECT_RADIUS = 1.12;
+const MAGNET_RADIUS = 1.95;
+const SPECIAL_MAGNET_RADIUS = 2.35;
+const POWERUP_MAGNET_RADIUS = 12.6;
+const COLLECT_RADIUS = 1.15;
 const COLLECT_RADIUS_SQ = COLLECT_RADIUS * COLLECT_RADIUS;
-const SPECIAL_COLLECT_RADIUS = 1.25;
+const SPECIAL_COLLECT_RADIUS = 1.28;
 const SPECIAL_COLLECT_RADIUS_SQ = SPECIAL_COLLECT_RADIUS * SPECIAL_COLLECT_RADIUS;
 const POWERUP_COLLECT_RADIUS = 1.35;
 const POWERUP_COLLECT_RADIUS_SQ = POWERUP_COLLECT_RADIUS * POWERUP_COLLECT_RADIUS;
-const MAGNET_SPEED = 15.0;
-const ACTIVE_MAGNET_SPEED = 32.0;
+const MAGNET_SPEED = 16.0;
+const ACTIVE_MAGNET_SPEED = 35.0;
 const ROTATION_SPEED = 3.2;
 
 interface PooledCoin {
@@ -70,7 +76,7 @@ interface PooledPowerUp {
   phase: number;
 }
 
-const SPECIAL_ORDER: readonly SpecialCollectibleType[] = [
+const SPECIAL_ORDER: readonly Exclude<SpecialCollectibleType, 'jackpot'>[] = [
   'pizza',
   'football',
   'burger',
@@ -112,7 +118,8 @@ export class CoinManager {
     pizza: [],
     burger: [],
     football: [],
-    volleyball: []
+    volleyball: [],
+    jackpot: []
   };
   private readonly allSpecials: PooledSpecial[] = [];
   private readonly powerUpPools: Record<PowerUpType, PooledPowerUp[]> = {
@@ -130,7 +137,8 @@ export class CoinManager {
   private patternCounter = 0;
   private specialCycleCursor = 0;
   private powerUpCycleCursor = 0;
-  private nextPowerUpDistance = 110;
+  private nextPowerUpDistance = 100;
+  private nextJackpotDistance = 65;
 
   constructor(
     onCollect: OnCollectCallback,
@@ -519,6 +527,97 @@ export class CoinManager {
       this.specialPools.volleyball.push(volleyballSlot);
       this.allSpecials.push(volleyballSlot);
     }
+
+    // --- Build Kaka's Surprise Box 3D (Jackpot +25): golden-blaugrana cube with bright aura ---
+    const jackpotGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xffcf26,
+      emissive: 0xc27800,
+      emissiveIntensity: 0.48,
+      metalness: 0.88,
+      roughness: 0.16,
+      envMapIntensity: 1.2
+    });
+    const jackpotBlueRibbonMat = new THREE.MeshStandardMaterial({
+      color: 0x0052b4,
+      emissive: 0x003c8f,
+      emissiveIntensity: 0.45,
+      metalness: 0.55,
+      roughness: 0.24
+    });
+    const jackpotGranaRibbonMat = new THREE.MeshStandardMaterial({
+      color: 0xd4145a,
+      emissive: 0xa50044,
+      emissiveIntensity: 0.45,
+      metalness: 0.55,
+      roughness: 0.24
+    });
+    const jackpotAuraGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xffe066,
+      emissive: 0xf5b800,
+      emissiveIntensity: 1.5,
+      roughness: 0.18,
+      metalness: 0.35
+    });
+
+    const jackpotCubeGeo = new THREE.BoxGeometry(0.6, 0.6, 0.6);
+    const ribbonXGeo = new THREE.BoxGeometry(0.64, 0.13, 0.64);
+    const ribbonYGeo = new THREE.BoxGeometry(0.13, 0.64, 0.64);
+    const ribbonZGeo = new THREE.BoxGeometry(0.64, 0.64, 0.13);
+    const crownGemGeo = new THREE.OctahedronGeometry(0.16, 0);
+    const jackpotAuraGeo = new THREE.TorusGeometry(0.68, 0.038, 10, 32);
+
+    for (let i = 0; i < JACKPOT_POOL_SIZE; i++) {
+      const jpGroup = new THREE.Group();
+      const jpBody = new THREE.Group();
+      jpBody.rotation.set(0.28, 0.4, 0.18);
+
+      const cube = new THREE.Mesh(jackpotCubeGeo, jackpotGoldMat);
+      jpBody.add(cube);
+
+      const bandH = new THREE.Mesh(ribbonXGeo, jackpotBlueRibbonMat);
+      jpBody.add(bandH);
+
+      const bandV1 = new THREE.Mesh(ribbonYGeo, jackpotGranaRibbonMat);
+      jpBody.add(bandV1);
+
+      const bandV2 = new THREE.Mesh(ribbonZGeo, jackpotBlueRibbonMat);
+      jpBody.add(bandV2);
+
+      const crown = new THREE.Mesh(crownGemGeo, jackpotAuraGoldMat);
+      crown.position.y = 0.44;
+      jpBody.add(crown);
+
+      jpGroup.add(jpBody);
+
+      const jpHalo = new THREE.Group();
+      const ringA = new THREE.Mesh(jackpotAuraGeo, jackpotAuraGoldMat);
+      ringA.rotation.x = 0.52;
+      jpHalo.add(ringA);
+
+      const ringB = new THREE.Mesh(jackpotAuraGeo, haloGranaMat);
+      ringB.rotation.x = -0.52;
+      ringB.rotation.y = Math.PI / 3;
+      ringB.scale.setScalar(1.08);
+      jpHalo.add(ringB);
+
+      jpGroup.add(jpHalo);
+      jpGroup.visible = false;
+      this.group.add(jpGroup);
+
+      const jackpotSlot: PooledSpecial = {
+        type: 'jackpot',
+        points: 25,
+        label: '+25 JACKPOT',
+        group: jpGroup,
+        spinTarget: jpBody,
+        haloRing: jpHalo,
+        active: false,
+        baseY: 1.38,
+        phase: i * 1.2 + 0.5
+      };
+      this.specialPools.jackpot.push(jackpotSlot);
+      this.allSpecials.push(jackpotSlot);
+    }
   }
 
   private buildPowerUpPools(): void {
@@ -838,41 +937,84 @@ export class CoinManager {
   }
 
   /**
-   * Generates a high-altitude aerial line of coins and sports balls at Jetpack
+   * Generates a high-altitude aerial coin rain of coins and sports balls at Jetpack
    * flight altitude (y ~ 7.05) directly ahead of the flying runner.
    */
-  public spawnJetpackWave(lane: -1 | 0 | 1, zStart: number, count = 7, spacing = 2.6): void {
-    const x = lane * LANE_WIDTH;
+  public spawnJetpackWave(lane: -1 | 0 | 1, zStart: number, count = 10, spacing = 2.1): void {
     const aerialY = 7.05;
     const midIndex = Math.floor(count / 2);
+    const lanes: readonly (-1 | 0 | 1)[] =
+      lane === 0 ? [-1, 0, 1] : [lane, 0];
 
-    for (let c = 0; c < count; c++) {
-      const z = zStart - c * spacing;
-      if (c === midIndex) {
-        const ballType: SpecialCollectibleType =
-          this.specialCycleCursor % 2 === 0 ? 'football' : 'volleyball';
-        this.specialCycleCursor++;
-        const special = this.acquireSpecial(ballType);
-        if (special) {
-          special.baseY = aerialY + 0.1;
-          special.phase = c * 0.6;
-          special.group.position.set(x, special.baseY, z);
-          special.spinTarget.rotation.y = special.phase;
-          continue;
+    for (let l = 0; l < lanes.length; l++) {
+      const lx = lanes[l] * LANE_WIDTH;
+      const isPrimary = lanes[l] === lane;
+      for (let c = 0; c < count; c++) {
+        const z = zStart - c * spacing;
+        if (isPrimary && c === midIndex) {
+          const ballType: SpecialCollectibleType =
+            this.specialCycleCursor % 2 === 0 ? 'football' : 'volleyball';
+          this.specialCycleCursor++;
+          const special = this.acquireSpecial(ballType);
+          if (special) {
+            special.baseY = aerialY + 0.1;
+            special.phase = c * 0.6;
+            special.group.position.set(lx, special.baseY, z);
+            special.spinTarget.rotation.y = special.phase;
+            continue;
+          }
         }
-      }
 
-      const coin = this.acquireCoin();
-      if (!coin) break;
-      coin.baseY = aerialY;
-      coin.phase = c * 0.4;
-      coin.mesh.position.set(x, aerialY, z);
-      coin.mesh.rotation.y = coin.phase;
+        const coin = this.acquireCoin();
+        if (!coin) break;
+        coin.baseY = aerialY;
+        coin.phase = c * 0.4 + l * 0.5;
+        coin.mesh.position.set(lx, aerialY, z);
+        coin.mesh.rotation.y = coin.phase;
+      }
     }
   }
 
-  public syncSpawns(patterns: readonly CoinSpawnPattern[], currentDistance = 0): void {
+  /**
+   * Spawns an immediate 3-lane parallel coin rain directly ahead of the player
+   * when Fever Kaka's erupts, so the screen instantly fills with shimmering rewards.
+   */
+  public spawnFeverRain(startZ = -22, count = 10, spacing = 1.85): void {
+    const lanes: readonly (-1 | 0 | 1)[] = [-1, 0, 1];
+    for (let l = 0; l < lanes.length; l++) {
+      const x = lanes[l] * LANE_WIDTH;
+      for (let c = 0; c < count; c++) {
+        const z = startZ - c * spacing;
+        if (c === count - 1 && l === 1) {
+          const sType = this.nextSpecialType('line');
+          const special = this.acquireSpecial(sType);
+          if (special) {
+            special.baseY = 1.24;
+            special.phase = c * 0.4;
+            special.group.position.set(x, special.baseY, z);
+            special.spinTarget.rotation.y = special.phase;
+            continue;
+          }
+        }
+
+        const coin = this.acquireCoin();
+        if (!coin) return;
+        coin.baseY = 1.15;
+        coin.phase = c * 0.42 + l * 0.6;
+        coin.mesh.position.set(x, coin.baseY, z);
+        coin.mesh.rotation.y = coin.phase;
+      }
+    }
+  }
+
+  public syncSpawns(
+    patterns: readonly CoinSpawnPattern[],
+    currentDistance = 0,
+    options?: CoinSyncOptions
+  ): void {
     let spawnedPowerUpThisPass = false;
+    let spawnedJackpotThisPass = false;
+    const parallelRain = Boolean(options?.feverActive || options?.magnetActive);
 
     for (let i = 0; i < patterns.length; i++) {
       const pat = patterns[i];
@@ -881,10 +1023,20 @@ export class CoinManager {
       this.patternCounter++;
 
       const x = pat.lane * LANE_WIDTH;
-      const count = pat.count;
+
+      // Double coin density: long rows of 8–12 consecutive coins on lines, 7–8 on roofs
+      let count = pat.count;
+      let spacing = pat.spacing;
+      if (pat.type === 'line') {
+        count = 8 + ((pat.id * 3 + this.patternCounter) % 5); // 8..12 coins
+        spacing = Math.min(pat.spacing, 1.85);
+      } else if (pat.type === 'train_roof') {
+        count = Math.max(pat.count, 7);
+        spacing = Math.min(pat.spacing, 1.65);
+      }
       const denom = Math.max(1, count - 1);
 
-      // Spawn a 3D Power-Up every ~120-180m in a guaranteed safe lane/roof position
+      // Spawn a 3D Power-Up every ~105-155m in a guaranteed safe lane/roof position
       let powerUpIndex = -1;
       if (
         !spawnedPowerUpThisPass &&
@@ -895,24 +1047,45 @@ export class CoinManager {
       ) {
         powerUpIndex = Math.floor(count / 2);
         spawnedPowerUpThisPass = true;
-        this.nextPowerUpDistance = currentDistance + 120 + Math.random() * 60;
+        this.nextPowerUpDistance = currentDistance + 105 + Math.random() * 50;
       }
 
-      // Periodically place a 3D special collectible (Pizza, Burger, Football, Volleyball)
-      // on jump arc peaks, train rooftops, and select lane lines
+      // Spawn a Kaka's Surprise Box (Jackpot +25) every ~75-110m on a safe lane/roof
+      let jackpotIndex = -1;
+      if (
+        powerUpIndex === -1 &&
+        !spawnedJackpotThisPass &&
+        currentDistance >= this.nextJackpotDistance &&
+        (pat.type === 'line' || pat.type === 'train_roof') &&
+        count >= 4 &&
+        pat.startZ < -30
+      ) {
+        jackpotIndex = Math.floor(count / 2);
+        spawnedJackpotThisPass = true;
+        this.nextJackpotDistance = currentDistance + 75 + Math.random() * 35;
+      }
+
+      // High-frequency 3D special collectibles (Pizza +5, Burger +5, Barça +10, Voley +10)
       let specialIndex = -1;
-      if (powerUpIndex === -1) {
+      let secondSpecialIndex = -1;
+      if (powerUpIndex === -1 && jackpotIndex === -1) {
         if (pat.type === 'arc' && count >= 3) {
           specialIndex = Math.floor(count / 2);
-        } else if (pat.type === 'train_roof' && this.patternCounter % 2 === 0 && count >= 3) {
+        } else if (pat.type === 'train_roof' && count >= 3) {
           specialIndex = Math.floor(count / 2);
-        } else if (pat.type === 'line' && this.patternCounter % 2 === 1 && count >= 4) {
-          specialIndex = count - 1;
+        } else if (pat.type === 'line' && count >= 4) {
+          specialIndex = Math.floor(count * 0.45);
+          if (count >= 10 && this.patternCounter % 2 === 0) {
+            secondSpecialIndex = count - 1;
+          }
         }
+      } else if (pat.type === 'line' && count >= 9) {
+        // Still reward a pizza/burger/ball at the tail of a long row with a powerup/jackpot
+        secondSpecialIndex = count - 1;
       }
 
       for (let c = 0; c < count; c++) {
-        const z = pat.startZ - c * pat.spacing;
+        const z = pat.startZ - c * spacing;
         let y = pat.baseY;
         if (pat.type === 'arc' && pat.arcPeakY !== undefined) {
           const t = c / denom;
@@ -932,7 +1105,18 @@ export class CoinManager {
           }
         }
 
-        if (c === specialIndex) {
+        if (c === jackpotIndex) {
+          const jackpot = this.acquireSpecial('jackpot');
+          if (jackpot) {
+            jackpot.baseY = y + 0.28;
+            jackpot.phase = c * 0.5 + pat.id * 0.4;
+            jackpot.group.position.set(x, jackpot.baseY, z);
+            jackpot.spinTarget.rotation.y = jackpot.phase;
+            continue;
+          }
+        }
+
+        if (c === specialIndex || c === secondSpecialIndex) {
           const sType = this.nextSpecialType(pat.type);
           const special = this.acquireSpecial(sType);
           if (special) {
@@ -951,6 +1135,30 @@ export class CoinManager {
         coin.phase = c * 0.5 + pat.id * 0.2;
         coin.mesh.position.set(x, y, z);
         coin.mesh.rotation.y = coin.phase;
+      }
+
+      // Parallel 2 or 3 lane coin rain during Fever x2 or Magnet
+      if (parallelRain && (pat.type === 'line' || pat.type === 'train_roof')) {
+        const allLanes: readonly (-1 | 0 | 1)[] = [-1, 0, 1];
+        const extraLanes = allLanes.filter((l) => l !== pat.lane);
+        const wantAllThree =
+          Boolean(options?.feverActive && options?.magnetActive) ||
+          this.patternCounter % 2 === 0;
+        const lanesToFill = wantAllThree ? extraLanes : [extraLanes[this.patternCounter % extraLanes.length]];
+        const parallelCount = Math.min(count, 10);
+
+        for (let el = 0; el < lanesToFill.length; el++) {
+          const ex = lanesToFill[el] * LANE_WIDTH;
+          for (let c = 0; c < parallelCount; c++) {
+            const coin = this.acquireCoin();
+            if (!coin) break;
+            const z = pat.startZ - c * spacing;
+            coin.baseY = pat.baseY;
+            coin.phase = c * 0.45 + pat.id * 0.25 + el * 0.7;
+            coin.mesh.position.set(ex, pat.baseY, z);
+            coin.mesh.rotation.y = coin.phase;
+          }
+        }
       }
     }
 
@@ -1029,7 +1237,7 @@ export class CoinManager {
       }
     }
 
-    // Update special 3D collectibles (Pizza, Burger, Football, Volleyball)
+    // Update special 3D collectibles (Pizza, Burger, Football, Volleyball, Jackpot)
     for (let i = 0; i < this.allSpecials.length; i++) {
       const item = this.allSpecials[i];
       if (!item.active) continue;
@@ -1038,13 +1246,22 @@ export class CoinManager {
       pos.z += dz;
 
       // Smooth spin + gentle vertical bobbing
-      item.spinTarget.rotation.y += ROTATION_SPEED * 0.72 * dt;
-      if (item.type === 'football' || item.type === 'volleyball') {
-        item.spinTarget.rotation.x += 1.45 * dt;
-      }
-      if (item.haloRing) {
-        item.haloRing.rotation.y -= 2.4 * dt;
-        item.haloRing.rotation.z += 0.9 * dt;
+      if (item.type === 'jackpot') {
+        item.spinTarget.rotation.y += 2.9 * dt;
+        item.spinTarget.rotation.x += 1.15 * dt;
+        if (item.haloRing) {
+          item.haloRing.rotation.y -= 3.4 * dt;
+          item.haloRing.rotation.z += 1.9 * dt;
+        }
+      } else {
+        item.spinTarget.rotation.y += ROTATION_SPEED * 0.72 * dt;
+        if (item.type === 'football' || item.type === 'volleyball') {
+          item.spinTarget.rotation.x += 1.45 * dt;
+        }
+        if (item.haloRing) {
+          item.haloRing.rotation.y -= 2.4 * dt;
+          item.haloRing.rotation.z += 0.9 * dt;
+        }
       }
 
       const bob = Math.sin(this.elapsed * 3.8 + item.phase) * 0.12;
@@ -1116,7 +1333,8 @@ export class CoinManager {
     this.patternCounter = 0;
     this.specialCycleCursor = 0;
     this.powerUpCycleCursor = 0;
-    this.nextPowerUpDistance = 110;
+    this.nextPowerUpDistance = 100;
+    this.nextJackpotDistance = 65;
     this.spawnedPatternIds.clear();
     for (let i = 0; i < this.pool.length; i++) {
       this.pool[i].active = false;

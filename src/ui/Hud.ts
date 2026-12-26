@@ -9,6 +9,36 @@ import type { CollectibleType, PowerUpType } from '../game/CoinManager';
 
 export type GameState = 'READY' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
 export type ToastVariant = CollectibleType | 'fever' | 'powerup' | 'cheer' | 'zone';
+export type SpeedLinesMode = 'normal' | 'fever' | 'jetpack';
+export type ArcadeCalloutStyle =
+  | 'snack'
+  | 'fever'
+  | 'jackpot'
+  | 'nearmiss'
+  | 'barca'
+  | 'hype'
+  | 'washed';
+
+export const ARCADE_PHRASES = {
+  snack: [
+    'ME DA UNA PORFA 🍕',
+    'LA GORDA! 🍔',
+    'ME DA UNA PORFA',
+    '¡LA GORDA EN LLAMAS!'
+  ],
+  streak: [
+    'LA GORDA!! 🔥',
+    '¡LLUVIA DE MONEDAS!',
+    "¡FIEBRE KAKA'S x5!",
+    '¡VISCA EL BARÇA!',
+    '¡ESTÁN WASHED TODOS!'
+  ],
+  nearmiss: [
+    '¡CASI! +15 ⚡',
+    '¡NO ESTOY WASHED!',
+    '¡REFLEJOS DE 10!'
+  ]
+} as const;
 
 export interface ActivePowerUpHudItem {
   readonly type: PowerUpType;
@@ -530,6 +560,406 @@ const ULTRA_HUD_CSS = `
   font-size: clamp(12.5px, 3.4vw, 14.5px);
 }
 
+.hud-collect-toast.toast-jackpot {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.98), rgba(165, 0, 68, 0.96), rgba(0, 77, 152, 0.96));
+  border-color: #fef08a;
+  font-size: clamp(15px, 4.4vw, 19px);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.6), 0 0 24px rgba(250, 204, 21, 0.72);
+}
+
+/* Edge kinetic Speed Lines overlay (left & right borders only, pointer-events: none) */
+.hud-speed-lines {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  opacity: 0;
+  transition: opacity 0.14s linear;
+  overflow: hidden;
+  will-change: opacity;
+}
+
+.hud-speed-edge {
+  position: absolute;
+  top: -8%;
+  bottom: -8%;
+  width: clamp(44px, 14vw, 118px);
+  pointer-events: none;
+  will-change: transform;
+  animation: hudSpeedJitter 0.16s steps(2, end) infinite;
+}
+
+.hud-speed-edge.left {
+  left: 0;
+  background:
+    repeating-linear-gradient(
+      -12deg,
+      rgba(255, 250, 230, 0.48) 0px,
+      rgba(255, 250, 230, 0.48) 2px,
+      transparent 2px,
+      transparent 16px
+    ),
+    linear-gradient(90deg, rgba(255, 244, 214, 0.28) 0%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, rgba(0, 0, 0, 0.55) 45%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, rgba(0, 0, 0, 0.55) 45%, transparent 100%);
+}
+
+.hud-speed-edge.right {
+  right: 0;
+  background:
+    repeating-linear-gradient(
+      12deg,
+      rgba(255, 250, 230, 0.48) 0px,
+      rgba(255, 250, 230, 0.48) 2px,
+      transparent 2px,
+      transparent 16px
+    ),
+    linear-gradient(270deg, rgba(255, 244, 214, 0.28) 0%, transparent 100%);
+  -webkit-mask-image: linear-gradient(270deg, #000 0%, rgba(0, 0, 0, 0.55) 45%, transparent 100%);
+  mask-image: linear-gradient(270deg, #000 0%, rgba(0, 0, 0, 0.55) 45%, transparent 100%);
+}
+
+.hud-speed-lines.mode-fever .hud-speed-edge.left {
+  background:
+    repeating-linear-gradient(
+      -14deg,
+      rgba(245, 196, 24, 0.78) 0px,
+      rgba(245, 196, 24, 0.78) 3px,
+      transparent 3px,
+      transparent 13px
+    ),
+    linear-gradient(90deg, rgba(0, 77, 152, 0.52) 0%, rgba(245, 196, 24, 0.22) 55%, transparent 100%);
+}
+
+.hud-speed-lines.mode-fever .hud-speed-edge.right {
+  background:
+    repeating-linear-gradient(
+      14deg,
+      rgba(245, 196, 24, 0.78) 0px,
+      rgba(245, 196, 24, 0.78) 3px,
+      transparent 3px,
+      transparent 13px
+    ),
+    linear-gradient(270deg, rgba(165, 0, 68, 0.56) 0%, rgba(245, 196, 24, 0.22) 55%, transparent 100%);
+}
+
+.hud-speed-lines.mode-jetpack .hud-speed-edge.left,
+.hud-speed-lines.mode-jetpack .hud-speed-edge.right {
+  animation-duration: 0.11s;
+}
+
+.hud-speed-lines.mode-jetpack .hud-speed-edge.left {
+  background:
+    repeating-linear-gradient(
+      -15deg,
+      rgba(255, 210, 70, 0.85) 0px,
+      rgba(255, 107, 0, 0.72) 3px,
+      transparent 3px,
+      transparent 12px
+    ),
+    linear-gradient(90deg, rgba(0, 77, 152, 0.48) 0%, rgba(255, 107, 0, 0.25) 55%, transparent 100%);
+}
+
+.hud-speed-lines.mode-jetpack .hud-speed-edge.right {
+  background:
+    repeating-linear-gradient(
+      15deg,
+      rgba(255, 210, 70, 0.85) 0px,
+      rgba(255, 107, 0, 0.72) 3px,
+      transparent 3px,
+      transparent 12px
+    ),
+    linear-gradient(270deg, rgba(165, 0, 68, 0.52) 0%, rgba(255, 107, 0, 0.25) 55%, transparent 100%);
+}
+
+/* Dynamic COMBO badge (x2 / x3 / x5) */
+.hud-combo-badge {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 11px 5px;
+  border-radius: 12px;
+  border: 2px solid #f5c418;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.92));
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.45), 0 0 14px rgba(245, 196, 24, 0.42);
+  transform-origin: center center;
+  will-change: transform;
+  flex: 0 0 auto;
+}
+
+.hud-combo-badge.visible {
+  display: inline-flex;
+}
+
+.hud-combo-badge.combo-x2 {
+  border-color: #facc15;
+  background: linear-gradient(135deg, rgba(161, 98, 7, 0.94), rgba(202, 138, 4, 0.94));
+}
+
+.hud-combo-badge.combo-x3 {
+  border-color: #fde047;
+  background: linear-gradient(135deg, rgba(234, 88, 12, 0.96), rgba(165, 0, 68, 0.96));
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.52), 0 0 18px rgba(251, 146, 60, 0.62);
+}
+
+.hud-combo-badge.combo-x5 {
+  border-color: #fef08a;
+  background: linear-gradient(135deg, rgba(0, 77, 152, 0.98), rgba(165, 0, 68, 0.98), rgba(234, 179, 8, 0.98));
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.58), 0 0 24px rgba(250, 204, 21, 0.85);
+}
+
+.hud-combo-badge.pop-a {
+  animation: hudComboBounceA 0.24s cubic-bezier(0.2, 1.35, 0.4, 1);
+}
+
+.hud-combo-badge.pop-b {
+  animation: hudComboBounceB 0.24s cubic-bezier(0.2, 1.35, 0.4, 1);
+}
+
+.hud-combo-top {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  line-height: 1;
+}
+
+.hud-combo-mult {
+  font-size: clamp(12px, 3.3vw, 15px);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.72);
+  white-space: nowrap;
+}
+
+.hud-combo-streak {
+  font-size: 10px;
+  font-weight: 800;
+  color: #fef08a;
+  white-space: nowrap;
+}
+
+.hud-combo-bar {
+  width: 100%;
+  min-width: 58px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.hud-combo-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fef08a, #ffffff);
+  transition: width 0.08s linear;
+}
+
+/* Staggered upper-sky kinetic arcade callout layer (never covers center runner/obstacles) */
+.hud-callout-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 28;
+  overflow: hidden;
+}
+
+.hud-arcade-callout {
+  position: fixed;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: min(78vw, 320px);
+  padding: 6px 14px;
+  border-radius: 12px;
+  border: 3px solid #0b0d17;
+  font-size: clamp(14px, 4.3vw, 21px);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.03em;
+  line-height: 1.05;
+  text-transform: uppercase;
+  text-align: center;
+  color: #ffffff;
+  text-shadow:
+    -1.5px -1.5px 0 #0b0d17,
+    1.5px -1.5px 0 #0b0d17,
+    -1.5px 1.5px 0 #0b0d17,
+    1.5px 1.5px 0 #0b0d17,
+    0 3px 0 #0b0d17;
+  box-shadow:
+    0 5px 0 rgba(11, 13, 23, 0.92),
+    0 10px 24px rgba(0, 0, 0, 0.52);
+  pointer-events: none;
+  white-space: nowrap;
+  will-change: transform, opacity;
+  animation: hudCalloutPop 1.08s cubic-bezier(0.18, 1.22, 0.32, 1) forwards;
+}
+
+.hud-arcade-callout.callout-slot-0 {
+  top: calc(112px + var(--safe-top));
+  left: clamp(8px, 3vw, 24px);
+  --callout-tilt: -8deg;
+  --callout-tx: 0%;
+}
+
+.hud-arcade-callout.callout-slot-1 {
+  top: calc(118px + var(--safe-top));
+  right: clamp(8px, 3vw, 24px);
+  --callout-tilt: 8deg;
+  --callout-tx: 0%;
+}
+
+.hud-arcade-callout.callout-slot-2 {
+  top: calc(158px + var(--safe-top));
+  left: 50%;
+  --callout-tilt: -4deg;
+  --callout-tx: -50%;
+}
+
+.hud-arcade-callout.style-snack {
+  background: linear-gradient(135deg, #ff5e00 0%, #f59e0b 52%, #dc2626 100%);
+  box-shadow: 0 5px 0 #0b0d17, 0 0 20px rgba(255, 138, 0, 0.65);
+}
+
+.hud-arcade-callout.style-fever {
+  background: linear-gradient(135deg, #004d98 0%, #a50044 50%, #f5c418 100%);
+  font-size: clamp(15.5px, 4.8vw, 23px);
+  box-shadow: 0 5px 0 #0b0d17, 0 0 26px rgba(245, 196, 24, 0.85);
+}
+
+.hud-arcade-callout.style-jackpot {
+  background: linear-gradient(135deg, #facc15 0%, #f59e0b 45%, #a50044 100%);
+  font-size: clamp(15.5px, 4.8vw, 23px);
+  box-shadow: 0 5px 0 #0b0d17, 0 0 28px rgba(250, 204, 21, 0.9);
+}
+
+.hud-arcade-callout.style-nearmiss {
+  background: linear-gradient(135deg, #06b6d4 0%, #2563eb 60%, #7c3aed 100%);
+  box-shadow: 0 5px 0 #0b0d17, 0 0 22px rgba(56, 189, 248, 0.78);
+}
+
+.hud-arcade-callout.style-barca {
+  background: linear-gradient(135deg, #004d98 0%, #a50044 100%);
+  border-color: #f5c418;
+  box-shadow: 0 5px 0 #0b0d17, 0 0 22px rgba(0, 77, 152, 0.72);
+}
+
+.hud-arcade-callout.style-hype {
+  background: linear-gradient(135deg, #e11d48 0%, #f97316 55%, #facc15 100%);
+  box-shadow: 0 5px 0 #0b0d17, 0 0 22px rgba(249, 115, 22, 0.72);
+}
+
+.hud-arcade-callout.style-washed {
+  background: linear-gradient(135deg, #7f1d1d 0%, #dc2626 55%, #111827 100%);
+  border-color: #f87171;
+  box-shadow: 0 5px 0 #0b0d17, 0 0 26px rgba(220, 38, 38, 0.82);
+}
+
+/* Game Over WASHED impact header */
+.hud-washed-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0 10px;
+}
+
+.hud-washed-title {
+  display: inline-block;
+  margin: 0;
+  font-size: clamp(32px, 9.6vw, 48px);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  line-height: 0.98;
+  text-transform: uppercase;
+  color: #fef2f2;
+  background: linear-gradient(180deg, #fff5f5 0%, #fca5a5 35%, #ef4444 72%, #991b1b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 4px 0 #090d16) drop-shadow(0 0 18px rgba(239, 68, 68, 0.68));
+  transform: rotate(-5deg);
+}
+
+.hud-washed-sub {
+  margin: 2px 0 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(153, 27, 27, 0.9), rgba(165, 0, 68, 0.9), rgba(0, 77, 152, 0.9));
+  border: 1.5px solid rgba(254, 202, 202, 0.65);
+  font-size: clamp(12px, 3.4vw, 14px);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #ffffff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+
+@keyframes hudSpeedJitter {
+  0% {
+    transform: translate3d(0, 0, 0) scaleX(1);
+  }
+  50% {
+    transform: translate3d(0, 8px, 0) scaleX(1.06);
+  }
+  100% {
+    transform: translate3d(0, -6px, 0) scaleX(0.96);
+  }
+}
+
+@keyframes hudComboBounceA {
+  0% {
+    transform: scale(0.84);
+  }
+  45% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes hudComboBounceB {
+  0% {
+    transform: scale(0.84);
+  }
+  45% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes hudCalloutPop {
+  0% {
+    opacity: 0;
+    transform: translateX(var(--callout-tx)) translateY(14px) rotate(var(--callout-tilt)) scale(0.55);
+  }
+  16% {
+    opacity: 1;
+    transform: translateX(var(--callout-tx)) translateY(0px) rotate(var(--callout-tilt)) scale(1.12);
+  }
+  30% {
+    opacity: 1;
+    transform: translateX(var(--callout-tx)) translateY(-2px) rotate(var(--callout-tilt)) scale(1.0);
+  }
+  78% {
+    opacity: 1;
+    transform: translateX(var(--callout-tx)) translateY(-10px) rotate(var(--callout-tilt)) scale(1.0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(var(--callout-tx)) translateY(-28px) rotate(var(--callout-tilt)) scale(0.92);
+  }
+}
+
 @keyframes hudFeverPulse {
   0%, 100% {
     transform: scale(1);
@@ -575,15 +1005,23 @@ function formatToastText(label: string, variant?: ToastVariant): string {
   if (variant === 'burger') return label.includes('🍔') ? label : `🍔 ${label}`;
   if (variant === 'football') return label.includes('⚽') ? label : `⚽ ${label}`;
   if (variant === 'volleyball') return label.includes('🏐') ? label : `🏐 ${label}`;
+  if (variant === 'jackpot') return label.includes('🎁') ? label : `🎁 ${label}`;
   return label;
 }
 
 export class Hud {
   private readonly styleEl: HTMLStyleElement | null;
   private readonly root: HTMLDivElement;
+  private readonly speedLinesEl: HTMLDivElement;
   private readonly topStack: HTMLDivElement;
   private readonly topbar: HTMLDivElement;
   private readonly toastLayer: HTMLDivElement;
+  private readonly calloutLayer: HTMLDivElement;
+  private readonly calloutSlots: (HTMLDivElement | null)[] = [null, null, null];
+  private calloutSlotCursor = 0;
+  private lastSpeedLinesIntensity = -1;
+  private lastSpeedLinesMode: SpeedLinesMode = 'normal';
+
   private readonly distanceEl: HTMLSpanElement;
   private readonly coinsEl: HTMLSpanElement;
   private readonly charPillEl: HTMLDivElement;
@@ -592,6 +1030,15 @@ export class Hud {
   private readonly feverWrapEl: HTMLDivElement;
   private readonly feverLabelEl: HTMLSpanElement;
   private readonly feverFillEl: HTMLDivElement;
+  private readonly comboBadgeEl: HTMLDivElement;
+  private readonly comboMultEl: HTMLSpanElement;
+  private readonly comboStreakEl: HTMLSpanElement;
+  private readonly comboFillEl: HTMLDivElement;
+  private lastComboStreak = 0;
+  private lastComboMult = 1;
+  private comboPopToggle = false;
+  private currentCharacterName = 'KITO';
+
   private readonly powerUpRowEl: HTMLDivElement;
   private readonly powerUpNodes = new Map<
     PowerUpType,
@@ -609,6 +1056,7 @@ export class Hud {
   private readonly pauseModal: HTMLDivElement;
 
   private readonly gameOverModal: HTMLDivElement;
+  private readonly goWashedSubEl: HTMLParagraphElement;
   private readonly recordBadgeEl: HTMLDivElement;
   private readonly goDistanceEl: HTMLDivElement;
   private readonly goCoinsEl: HTMLDivElement;
@@ -628,6 +1076,16 @@ export class Hud {
 
     this.root = document.createElement('div');
     this.root.className = 'hud-root';
+
+    // Edge kinetic Speed Lines overlay (left & right borders, pointer-events: none)
+    this.speedLinesEl = document.createElement('div');
+    this.speedLinesEl.className = 'hud-speed-lines';
+    this.speedLinesEl.setAttribute('aria-hidden', 'true');
+    const speedLeft = document.createElement('div');
+    speedLeft.className = 'hud-speed-edge left';
+    const speedRight = document.createElement('div');
+    speedRight.className = 'hud-speed-edge right';
+    this.speedLinesEl.append(speedLeft, speedRight);
 
     this.topStack = document.createElement('div');
     this.topStack.className = 'hud-top-stack hidden';
@@ -699,7 +1157,7 @@ export class Hud {
 
     this.topbar.append(leftGroup, coinsPill);
 
-    // Sub-row: Compact FIEBRE KAKA'S (x2) gauge + Active Power-Up icons with remaining timers
+    // Sub-row: Compact FIEBRE KAKA'S (x2) gauge + dynamic COMBO badge + Active Power-Up timers
     const subRow = document.createElement('div');
     subRow.className = 'hud-sub-row';
 
@@ -717,6 +1175,25 @@ export class Hud {
     feverMult.className = 'hud-fever-mult';
     feverMult.textContent = 'x2';
     this.feverWrapEl.append(this.feverLabelEl, feverTrack, feverMult);
+
+    // Dynamic COMBO badge (x2 / x3 / x5)
+    this.comboBadgeEl = document.createElement('div');
+    this.comboBadgeEl.className = 'hud-combo-badge';
+    const comboTop = document.createElement('div');
+    comboTop.className = 'hud-combo-top';
+    this.comboMultEl = document.createElement('span');
+    this.comboMultEl.className = 'hud-combo-mult';
+    this.comboMultEl.textContent = 'COMBO x2';
+    this.comboStreakEl = document.createElement('span');
+    this.comboStreakEl.className = 'hud-combo-streak';
+    this.comboStreakEl.textContent = '';
+    comboTop.append(this.comboMultEl, this.comboStreakEl);
+    const comboBar = document.createElement('div');
+    comboBar.className = 'hud-combo-bar';
+    this.comboFillEl = document.createElement('div');
+    this.comboFillEl.className = 'hud-combo-fill';
+    comboBar.append(this.comboFillEl);
+    this.comboBadgeEl.append(comboTop, comboBar);
 
     this.powerUpRowEl = document.createElement('div');
     this.powerUpRowEl.className = 'hud-powerup-row';
@@ -749,7 +1226,7 @@ export class Hud {
       this.powerUpNodes.set(type, { el: pill, fill, label: labelSpan });
     }
 
-    subRow.append(this.feverWrapEl, this.powerUpRowEl);
+    subRow.append(this.feverWrapEl, this.comboBadgeEl, this.powerUpRowEl);
     this.topStack.append(this.topbar, subRow);
 
     // Top-center non-blocking floating toast container for bonus collectibles, power-ups & cheers
@@ -757,7 +1234,12 @@ export class Hud {
     this.toastLayer.className = 'hud-toast-layer';
     this.toastLayer.setAttribute('aria-live', 'polite');
 
-    this.root.append(this.topStack, this.toastLayer);
+    // Staggered kinetic arcade callout layer (up to 3 simultaneous upper-sky callouts)
+    this.calloutLayer = document.createElement('div');
+    this.calloutLayer.className = 'hud-callout-layer';
+    this.calloutLayer.setAttribute('aria-live', 'polite');
+
+    this.root.append(this.topStack, this.toastLayer, this.calloutLayer);
 
     // Start overlay (READY) — ROOFTOP SURFERS + giant diagonal KAKA'S EDITION + Los Kaka's selector + passive
     this.startModal = document.createElement('div');
@@ -838,13 +1320,16 @@ export class Hud {
       callbacks.onRestart();
     });
 
-    // Game Over modal
+    // Game Over modal with giant WASHED 💀 impact header + active runner callout
     this.gameOverModal = document.createElement('div');
     this.gameOverModal.className = 'hud-modal-backdrop hidden';
     this.gameOverModal.innerHTML = `
       <div class="hud-card" role="dialog" aria-modal="true" aria-label="Fin de la partida">
-        <p class="hud-subtitle" style="margin-bottom: 6px; font-size: 11px; letter-spacing: 0.1em;">Rooftop Surfers — Kaka's edition</p>
-        <h2 class="hud-modal-title">Fin de carrera</h2>
+        <p class="hud-subtitle" style="margin-bottom: 4px; font-size: 11px; letter-spacing: 0.1em;">Rooftop Surfers — Kaka's edition</p>
+        <div class="hud-washed-hero">
+          <h2 class="hud-washed-title">WASHED 💀</h2>
+          <p id="hud-go-washed-sub" class="hud-washed-sub">KITO QUEDÓ WASHED 💀</p>
+        </div>
         <div id="hud-record-badge" class="hud-record-badge hidden">Nuevo récord</div>
         <div class="hud-stats">
           <div class="hud-stat">
@@ -865,6 +1350,7 @@ export class Hud {
         </div>
       </div>
     `;
+    this.goWashedSubEl = this.gameOverModal.querySelector('#hud-go-washed-sub')!;
     this.recordBadgeEl = this.gameOverModal.querySelector('#hud-record-badge')!;
     this.goDistanceEl = this.gameOverModal.querySelector('#hud-go-distance')!;
     this.goCoinsEl = this.gameOverModal.querySelector('#hud-go-coins')!;
@@ -875,7 +1361,13 @@ export class Hud {
       callbacks.onRestart();
     });
 
-    container.append(this.root, this.startModal, this.pauseModal, this.gameOverModal);
+    container.append(
+      this.speedLinesEl,
+      this.root,
+      this.startModal,
+      this.pauseModal,
+      this.gameOverModal
+    );
   }
 
   public static loadSelectedCharacter(): KakaCharacterId {
@@ -917,6 +1409,7 @@ export class Hud {
 
   public setSelectedCharacter(id: string): void {
     const profile = getCharacterProfile(id);
+    this.currentCharacterName = profile.name;
     this.rosterChips.forEach((chip, chipId) => {
       const active = chipId === profile.id;
       chip.classList.toggle('active', active);
@@ -939,6 +1432,50 @@ export class Hud {
     this.feverLabelEl.textContent = isActive ? '¡FIEBRE!' : "FIEBRE KAKA'S";
   }
 
+  public updateSpeedLines(intensity: number, mode: SpeedLinesMode = 'normal'): void {
+    const clamped = Math.max(0, Math.min(1, intensity));
+    if (
+      Math.abs(clamped - this.lastSpeedLinesIntensity) < 0.015 &&
+      mode === this.lastSpeedLinesMode
+    ) {
+      return;
+    }
+    this.lastSpeedLinesIntensity = clamped;
+    this.lastSpeedLinesMode = mode;
+
+    this.speedLinesEl.style.opacity = clamped <= 0.01 ? '0' : clamped.toFixed(2);
+    this.speedLinesEl.classList.toggle('mode-fever', mode === 'fever');
+    this.speedLinesEl.classList.toggle('mode-jetpack', mode === 'jetpack');
+  }
+
+  public updateCombo(multiplier: number, streakCount: number, remainingRatio = 1): void {
+    const active = multiplier >= 2 && streakCount > 0;
+    this.comboBadgeEl.classList.toggle('visible', active);
+    if (!active) {
+      this.lastComboStreak = 0;
+      this.lastComboMult = 1;
+      return;
+    }
+
+    const tier = multiplier >= 5 ? 5 : multiplier >= 3 ? 3 : 2;
+    this.comboBadgeEl.classList.toggle('combo-x2', tier === 2);
+    this.comboBadgeEl.classList.toggle('combo-x3', tier === 3);
+    this.comboBadgeEl.classList.toggle('combo-x5', tier === 5);
+
+    this.comboMultEl.textContent = `COMBO x${tier}`;
+    this.comboStreakEl.textContent = `· ${streakCount}`;
+    const pct = Math.max(0, Math.min(100, Math.round(remainingRatio * 100)));
+    this.comboFillEl.style.width = `${pct}%`;
+
+    if (streakCount !== this.lastComboStreak || tier !== this.lastComboMult) {
+      this.lastComboStreak = streakCount;
+      this.lastComboMult = tier;
+      this.comboPopToggle = !this.comboPopToggle;
+      this.comboBadgeEl.classList.toggle('pop-a', this.comboPopToggle);
+      this.comboBadgeEl.classList.toggle('pop-b', !this.comboPopToggle);
+    }
+  }
+
   public updatePowerUps(items: readonly ActivePowerUpHudItem[]): void {
     const seen = new Set<PowerUpType>();
     for (const item of items) {
@@ -954,6 +1491,40 @@ export class Hud {
         node.el.style.display = 'none';
       }
     });
+  }
+
+  /**
+   * Displays up to 3 simultaneous staggered kinetic arcade callouts in upper-sky
+   * peripheral zones (tilted -10deg..+10deg), never obscuring the runner or center track.
+   */
+  public showArcadeCallout(text: string, style: ArcadeCalloutStyle = 'hype'): void {
+    const slotIndex = this.calloutSlotCursor % 3;
+    this.calloutSlotCursor = (this.calloutSlotCursor + 1) % 3;
+
+    const existing = this.calloutSlots[slotIndex];
+    if (existing) {
+      existing.remove();
+      this.calloutSlots[slotIndex] = null;
+    }
+
+    const el = document.createElement('div');
+    el.className = `hud-arcade-callout callout-slot-${slotIndex} style-${style}`;
+    el.textContent = text;
+    if (slotIndex === 2) {
+      el.style.setProperty('--callout-tilt', this.calloutSlotCursor % 2 === 0 ? '6deg' : '-6deg');
+    }
+
+    this.calloutSlots[slotIndex] = el;
+    this.calloutLayer.append(el);
+
+    const cleanup = () => {
+      if (this.calloutSlots[slotIndex] === el) {
+        this.calloutSlots[slotIndex] = null;
+      }
+      el.remove();
+    };
+    el.addEventListener('animationend', cleanup, { once: true });
+    window.setTimeout(cleanup, 1200);
   }
 
   public showCollectToast(label: string, variant?: ToastVariant): void {
@@ -978,6 +1549,10 @@ export class Hud {
 
   public clearToasts(): void {
     this.toastLayer.textContent = '';
+    this.calloutLayer.textContent = '';
+    this.calloutSlots[0] = null;
+    this.calloutSlots[1] = null;
+    this.calloutSlots[2] = null;
   }
 
   public setRecords(bestMeters: number, totalCoins: number): void {
@@ -1006,6 +1581,8 @@ export class Hud {
     this.gameOverModal.classList.toggle('hidden', state !== 'GAME_OVER');
     if (state !== 'PLAYING') {
       this.clearToasts();
+      this.updateSpeedLines(0, 'normal');
+      this.updateCombo(1, 0, 0);
     }
   }
 
@@ -1014,8 +1591,11 @@ export class Hud {
     coins: number,
     bestMeters: number,
     totalCoins: number,
-    isNewBest: boolean
+    isNewBest: boolean,
+    characterName?: string
   ): void {
+    const runnerName = (characterName ?? this.currentCharacterName).toUpperCase();
+    this.goWashedSubEl.textContent = `${runnerName} QUEDÓ WASHED 💀`;
     this.goDistanceEl.textContent = `${Math.floor(meters)} m`;
     this.goCoinsEl.textContent = String(coins);
     this.recordBadgeEl.classList.toggle('hidden', !isNewBest);
@@ -1026,6 +1606,7 @@ export class Hud {
   public destroy(): void {
     this.clearToasts();
     this.styleEl?.remove();
+    this.speedLinesEl.remove();
     this.root.remove();
     this.startModal.remove();
     this.pauseModal.remove();

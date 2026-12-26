@@ -1,8 +1,18 @@
 import * as THREE from 'three';
 
-const SPARK_POOL_SIZE = 160;
+const SPARK_POOL_SIZE = 240;
 const DUST_POOL_SIZE = 140;
 const SPEED_LINE_COUNT = 26;
+const SHOCKWAVE_POOL_SIZE = 8;
+const SHARD_HALF_POOL = 72;
+
+const EXPLOSION_PALETTE = [
+  0xff6a00, // fire orange
+  0xff9500, // bright ember
+  0xf5c418, // kaka gold
+  0x004d98, // blaugrana blue
+  0xa50044  // blaugrana grana
+] as const;
 
 interface ParticleSlot {
   active: boolean;
@@ -26,6 +36,34 @@ interface SpeedLineSlot {
   z: number;
   length: number;
   speedMul: number;
+}
+
+interface ShockwaveSlot {
+  active: boolean;
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  life: number;
+  maxLife: number;
+  maxScale: number;
+}
+
+interface ShardSlot {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  vrx: number;
+  vry: number;
+  vrz: number;
+  baseScale: number;
+  life: number;
+  maxLife: number;
 }
 
 function createSoftParticleTexture(): THREE.CanvasTexture {
@@ -86,7 +124,24 @@ export class ParticleSystem {
   private readonly dummyMatrix = new THREE.Matrix4();
   private readonly dummyPos = new THREE.Vector3();
   private readonly dummyQuat = new THREE.Quaternion();
+  private readonly dummyEuler = new THREE.Euler();
   private readonly dummyScale = new THREE.Vector3();
+
+  // Pool 4: 3D expanding shockwave rings (RingGeometry, 0.35s fade-out)
+  private readonly shockwaveGeo: THREE.RingGeometry;
+  private readonly shockwaves: ShockwaveSlot[] = [];
+  private shockwaveCursor = 0;
+
+  // Pool 5: 3D metallic fragments (cubes & tetrahedra via InstancedMesh)
+  private readonly cubeShardGeo: THREE.BoxGeometry;
+  private readonly tetraShardGeo: THREE.TetrahedronGeometry;
+  private readonly shardMat: THREE.MeshStandardMaterial;
+  private readonly cubeShardMesh: THREE.InstancedMesh;
+  private readonly tetraShardMesh: THREE.InstancedMesh;
+  private readonly cubeShards: ShardSlot[] = [];
+  private readonly tetraShards: ShardSlot[] = [];
+  private cubeShardCursor = 0;
+  private tetraShardCursor = 0;
 
   constructor() {
     this.softTex = createSoftParticleTexture();
@@ -210,6 +265,100 @@ export class ParticleSystem {
       });
     }
     this.group.add(this.speedLineMesh);
+
+    // --- 3D Expanding Shockwave Rings ---
+    this.shockwaveGeo = new THREE.RingGeometry(0.32, 0.56, 28);
+    for (let i = 0; i < SHOCKWAVE_POOL_SIZE; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xff8c1a,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      const mesh = new THREE.Mesh(this.shockwaveGeo, mat);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+      this.shockwaves.push({
+        active: false,
+        mesh,
+        mat,
+        life: 0,
+        maxLife: 0.35,
+        maxScale: 6.5
+      });
+    }
+
+    // --- 3D Metallic Explosion Fragments (Cubes + Tetrahedra InstancedMeshes) ---
+    this.cubeShardGeo = new THREE.BoxGeometry(0.11, 0.085, 0.14);
+    this.tetraShardGeo = new THREE.TetrahedronGeometry(0.115, 0);
+    this.shardMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.26,
+      metalness: 0.78,
+      emissive: 0x261000,
+      emissiveIntensity: 0.42
+    });
+
+    this.cubeShardMesh = new THREE.InstancedMesh(
+      this.cubeShardGeo,
+      this.shardMat,
+      SHARD_HALF_POOL
+    );
+    this.cubeShardMesh.frustumCulled = false;
+    this.tetraShardMesh = new THREE.InstancedMesh(
+      this.tetraShardGeo,
+      this.shardMat,
+      SHARD_HALF_POOL
+    );
+    this.tetraShardMesh.frustumCulled = false;
+
+    const initWhite = new THREE.Color(0xffffff);
+    for (let i = 0; i < SHARD_HALF_POOL; i++) {
+      this.cubeShards.push({
+        active: false,
+        x: 0,
+        y: -100,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 0,
+        ry: 0,
+        rz: 0,
+        vrx: 0,
+        vry: 0,
+        vrz: 0,
+        baseScale: 1,
+        life: 0,
+        maxLife: 0.5
+      });
+      this.tetraShards.push({
+        active: false,
+        x: 0,
+        y: -100,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 0,
+        ry: 0,
+        rz: 0,
+        vrx: 0,
+        vry: 0,
+        vrz: 0,
+        baseScale: 1,
+        life: 0,
+        maxLife: 0.5
+      });
+      this.cubeShardMesh.setColorAt(i, initWhite);
+      this.tetraShardMesh.setColorAt(i, initWhite);
+    }
+    this.group.add(this.cubeShardMesh);
+    this.group.add(this.tetraShardMesh);
+
     this.reset();
   }
 
@@ -223,6 +372,24 @@ export class ParticleSystem {
     const slot = this.dust[this.dustCursor];
     this.dustCursor = (this.dustCursor + 1) % DUST_POOL_SIZE;
     return slot;
+  }
+
+  private nextShockwave(): ShockwaveSlot {
+    const slot = this.shockwaves[this.shockwaveCursor];
+    this.shockwaveCursor = (this.shockwaveCursor + 1) % SHOCKWAVE_POOL_SIZE;
+    return slot;
+  }
+
+  private acquireCubeShard(): { slot: ShardSlot; index: number } {
+    const index = this.cubeShardCursor;
+    this.cubeShardCursor = (this.cubeShardCursor + 1) % SHARD_HALF_POOL;
+    return { slot: this.cubeShards[index], index };
+  }
+
+  private acquireTetraShard(): { slot: ShardSlot; index: number } {
+    const index = this.tetraShardCursor;
+    this.tetraShardCursor = (this.tetraShardCursor + 1) % SHARD_HALF_POOL;
+    return { slot: this.tetraShards[index], index };
   }
 
   /**
@@ -430,6 +597,260 @@ export class ParticleSystem {
     }
   }
 
+  /**
+   * High-impact 3D explosion with expanding RingGeometry shockwave (0.35s fade-out),
+   * 28 spinning metallic cube/tetrahedron fragments (fire orange, gold, blaugrana),
+   * and crisp incandescent sparks — zero blurry blobs covering the runner.
+   */
+  public spawnExplosion(position: THREE.Vector3, colorHex?: number): void {
+    const cx = position.x;
+    const cy = position.y + 0.85;
+    const cz = position.z;
+
+    // 1. Expanding 3D shockwave ring (0.35s fast fade-out)
+    const ring = this.nextShockwave();
+    ring.active = true;
+    ring.life = 0;
+    ring.maxLife = 0.35;
+    ring.maxScale = 6.6;
+    ring.mat.color.setHex(colorHex ?? 0xff7b1a);
+    ring.mat.opacity = 0.92;
+    ring.mesh.position.set(cx, cy, cz);
+    ring.mesh.rotation.set(-Math.PI * 0.44, 0, Math.random() * Math.PI);
+    ring.mesh.scale.setScalar(0.45);
+    ring.mesh.visible = true;
+
+    // 2. 28 spinning metallic fragments (14 cubes + 14 tetrahedra)
+    const totalPerShape = 14;
+    for (let i = 0; i < totalPerShape * 2; i++) {
+      const isCube = i < totalPerShape;
+      const acquired = isCube ? this.acquireCubeShard() : this.acquireTetraShard();
+      const s = acquired.slot;
+
+      const angle = (i / (totalPerShape * 2)) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const radial = 3.6 + Math.random() * 6.2;
+
+      s.active = true;
+      s.x = cx + Math.cos(angle) * 0.25;
+      s.y = cy + (Math.random() - 0.35) * 0.4;
+      s.z = cz + Math.sin(angle) * 0.25;
+      s.vx = Math.cos(angle) * radial;
+      s.vy = 2.8 + Math.random() * 5.4;
+      s.vz = Math.sin(angle) * radial - 1.2;
+      s.rx = Math.random() * Math.PI * 2;
+      s.ry = Math.random() * Math.PI * 2;
+      s.rz = Math.random() * Math.PI * 2;
+      s.vrx = (Math.random() - 0.5) * 18;
+      s.vry = (Math.random() - 0.5) * 18;
+      s.vrz = (Math.random() - 0.5) * 18;
+      s.baseScale = 0.72 + Math.random() * 0.75;
+      s.life = 0;
+      s.maxLife = 0.42 + Math.random() * 0.28;
+
+      const paletteHex =
+        colorHex !== undefined && i % 3 === 0
+          ? colorHex
+          : EXPLOSION_PALETTE[i % EXPLOSION_PALETTE.length];
+      this.tempColor.setHex(paletteHex);
+      if (isCube) {
+        this.cubeShardMesh.setColorAt(acquired.index, this.tempColor);
+      } else {
+        this.tetraShardMesh.setColorAt(acquired.index, this.tempColor);
+      }
+    }
+    if (this.cubeShardMesh.instanceColor) {
+      this.cubeShardMesh.instanceColor.needsUpdate = true;
+    }
+    if (this.tetraShardMesh.instanceColor) {
+      this.tetraShardMesh.instanceColor.needsUpdate = true;
+    }
+
+    // 3. 20 crisp incandescent sparks radiating outward
+    if (colorHex !== undefined) {
+      this.tempColor.setHex(colorHex);
+    }
+    for (let i = 0; i < 20; i++) {
+      const p = this.nextSpark();
+      const angle = (i / 20) * Math.PI * 2 + Math.random() * 0.28;
+      const radial = 3.2 + Math.random() * 5.8;
+      p.active = true;
+      p.x = cx + Math.cos(angle) * 0.22;
+      p.y = cy + (Math.random() - 0.5) * 0.35;
+      p.z = cz + Math.sin(angle) * 0.22;
+      p.vx = Math.cos(angle) * radial;
+      p.vy = 2.2 + Math.random() * 4.8;
+      p.vz = Math.sin(angle) * radial;
+      p.life = 0;
+      p.maxLife = 0.24 + Math.random() * 0.18;
+
+      if (colorHex !== undefined && i % 4 === 0) {
+        p.r = Math.min(1.3, this.tempColor.r * 1.25);
+        p.g = Math.min(1.3, this.tempColor.g * 1.25);
+        p.b = Math.min(1.3, this.tempColor.b * 1.25);
+      } else if (i % 3 === 0) {
+        p.r = 1.3;
+        p.g = 1.05;
+        p.b = 0.35;
+      } else if (i % 5 === 0) {
+        p.r = 1.15;
+        p.g = 0.12;
+        p.b = 0.45;
+      } else {
+        p.r = 1.3;
+        p.g = 0.55;
+        p.b = 0.12;
+      }
+    }
+  }
+
+  /**
+   * Radial golden fountain of glints and shimmering shards when opening
+   * a Kaka's Surprise Box (Jackpot) or igniting Fever x2.
+   */
+  public spawnCoinFountain(position: THREE.Vector3): void {
+    const cx = position.x;
+    const cy = position.y + 0.65;
+    const cz = position.z;
+
+    // Golden shockwave ring
+    const ring = this.nextShockwave();
+    ring.active = true;
+    ring.life = 0;
+    ring.maxLife = 0.35;
+    ring.maxScale = 5.4;
+    ring.mat.color.setHex(0xf5c418);
+    ring.mat.opacity = 0.86;
+    ring.mesh.position.set(cx, cy, cz);
+    ring.mesh.rotation.set(-Math.PI * 0.46, 0, 0);
+    ring.mesh.scale.setScalar(0.38);
+    ring.mesh.visible = true;
+
+    // 28 high-arcing golden sparkles
+    for (let i = 0; i < 28; i++) {
+      const p = this.nextSpark();
+      const angle = (i / 28) * Math.PI * 2 + Math.random() * 0.22;
+      const radial = 1.5 + Math.random() * 3.8;
+      p.active = true;
+      p.x = cx + Math.cos(angle) * 0.18;
+      p.y = cy + Math.random() * 0.25;
+      p.z = cz + Math.sin(angle) * 0.18;
+      p.vx = Math.cos(angle) * radial;
+      p.vy = 4.6 + Math.random() * 4.4;
+      p.vz = Math.sin(angle) * radial;
+      p.life = 0;
+      p.maxLife = 0.34 + Math.random() * 0.24;
+
+      if (i % 5 === 0) {
+        // Hot golden-white glint
+        p.r = 1.3;
+        p.g = 1.24;
+        p.b = 0.78;
+      } else if (i % 7 === 0) {
+        // Subtle blaugrana highlight
+        p.r = 0.12;
+        p.g = 0.56;
+        p.b = 1.25;
+      } else {
+        // Rich arcade gold
+        p.r = 1.28;
+        p.g = 0.96;
+        p.b = 0.18;
+      }
+    }
+
+    // 12 golden miniature spinning shards arcing like a coin fountain
+    for (let i = 0; i < 12; i++) {
+      const isCube = i % 2 === 0;
+      const acquired = isCube ? this.acquireCubeShard() : this.acquireTetraShard();
+      const s = acquired.slot;
+      const angle = (i / 12) * Math.PI * 2 + Math.random() * 0.3;
+      const radial = 1.8 + Math.random() * 3.2;
+
+      s.active = true;
+      s.x = cx;
+      s.y = cy;
+      s.z = cz;
+      s.vx = Math.cos(angle) * radial;
+      s.vy = 5.0 + Math.random() * 3.8;
+      s.vz = Math.sin(angle) * radial;
+      s.rx = Math.random() * Math.PI;
+      s.ry = Math.random() * Math.PI;
+      s.rz = Math.random() * Math.PI;
+      s.vrx = (Math.random() - 0.5) * 14;
+      s.vry = (Math.random() - 0.5) * 16;
+      s.vrz = (Math.random() - 0.5) * 14;
+      s.baseScale = 0.62 + Math.random() * 0.36;
+      s.life = 0;
+      s.maxLife = 0.45 + Math.random() * 0.22;
+
+      this.tempColor.setHex(i % 4 === 0 ? 0xffd84d : i % 5 === 0 ? 0xa50044 : 0xf5c418);
+      if (isCube) {
+        this.cubeShardMesh.setColorAt(acquired.index, this.tempColor);
+      } else {
+        this.tetraShardMesh.setColorAt(acquired.index, this.tempColor);
+      }
+    }
+    if (this.cubeShardMesh.instanceColor) {
+      this.cubeShardMesh.instanceColor.needsUpdate = true;
+    }
+    if (this.tetraShardMesh.instanceColor) {
+      this.tetraShardMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  private updateShardPool(
+    shards: ShardSlot[],
+    mesh: THREE.InstancedMesh,
+    dt: number,
+    worldScrollZ: number
+  ): void {
+    let dirty = false;
+    for (let i = 0; i < shards.length; i++) {
+      const s = shards[i];
+      if (!s.active) continue;
+      dirty = true;
+
+      s.life += dt;
+      if (s.life >= s.maxLife) {
+        s.active = false;
+        this.dummyPos.set(0, -100, 0);
+        this.dummyQuat.identity();
+        this.dummyScale.setScalar(0.0001);
+        this.dummyMatrix.compose(this.dummyPos, this.dummyQuat, this.dummyScale);
+        mesh.setMatrixAt(i, this.dummyMatrix);
+        continue;
+      }
+
+      const drag = Math.max(0, 1 - dt * 2.2);
+      s.vx *= drag;
+      s.vz *= drag;
+      s.vy -= 18.5 * dt;
+
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.z += s.vz * dt + worldScrollZ * 0.38;
+
+      s.rx += s.vrx * dt;
+      s.ry += s.vry * dt;
+      s.rz += s.vrz * dt;
+
+      const t = s.life / s.maxLife;
+      const scaleFade = t > 0.55 ? 1 - (t - 0.55) / 0.45 : 1;
+      const sc = Math.max(0.01, s.baseScale * scaleFade);
+
+      this.dummyPos.set(s.x, s.y, s.z);
+      this.dummyEuler.set(s.rx, s.ry, s.rz);
+      this.dummyQuat.setFromEuler(this.dummyEuler);
+      this.dummyScale.setScalar(sc);
+      this.dummyMatrix.compose(this.dummyPos, this.dummyQuat, this.dummyScale);
+      mesh.setMatrixAt(i, this.dummyMatrix);
+    }
+
+    if (dirty) {
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   public update(
     dt: number,
     speed: number,
@@ -519,13 +940,39 @@ export class ParticleSystem {
       (this.dustGeo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
     }
 
+    // Update 3D shockwave rings (0.35s fast cubic-out expansion + fade)
+    for (let i = 0; i < SHOCKWAVE_POOL_SIZE; i++) {
+      const ring = this.shockwaves[i];
+      if (!ring.active) continue;
+
+      ring.life += dt;
+      if (ring.life >= ring.maxLife) {
+        ring.active = false;
+        ring.mesh.visible = false;
+        ring.mat.opacity = 0;
+        continue;
+      }
+
+      const t = ring.life / ring.maxLife;
+      const easeOut = 1 - Math.pow(1 - t, 3);
+      const scale = 0.45 + easeOut * ring.maxScale;
+      ring.mesh.scale.setScalar(scale);
+      ring.mesh.position.z += worldScrollZ * 0.35;
+      ring.mat.opacity = (1 - t) * (1 - t) * 0.92;
+    }
+
+    // Update 3D metallic fragments (cubes + tetrahedra)
+    this.updateShardPool(this.cubeShards, this.cubeShardMesh, dt, worldScrollZ);
+    this.updateShardPool(this.tetraShards, this.tetraShardMesh, dt, worldScrollZ);
+
     // Update subtle peripheral speed lines as velocity climbs
     const speedFactor = isPlaying ? THREE.MathUtils.clamp((speed - 18) / 16, 0, 1) : 0;
-    const targetOpacity = speedFactor * 0.24;
+    const targetOpacity = speedFactor * 0.28;
     this.speedLineMat.opacity += (targetOpacity - this.speedLineMat.opacity) * Math.min(1, dt * 6);
     this.speedLineMesh.visible = this.speedLineMat.opacity > 0.008;
 
     if (this.speedLineMesh.visible) {
+      this.dummyQuat.identity();
       for (let i = 0; i < SPEED_LINE_COUNT; i++) {
         const line = this.speedLines[i];
         line.z += speed * line.speedMul * 1.45 * dt;
@@ -533,7 +980,7 @@ export class ParticleSystem {
           line.z -= 38;
         }
         this.dummyPos.set(anchorX + line.offsetX, anchorY + line.offsetY, line.z);
-        this.dummyScale.set(1, 1, line.length * (0.75 + speedFactor * 0.85));
+        this.dummyScale.set(1, 1, line.length * (0.75 + speedFactor * 0.95));
         this.dummyMatrix.compose(this.dummyPos, this.dummyQuat, this.dummyScale);
         this.speedLineMesh.setMatrixAt(i, this.dummyMatrix);
       }
@@ -561,6 +1008,26 @@ export class ParticleSystem {
     (this.dustGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     (this.dustGeo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
 
+    for (let i = 0; i < SHOCKWAVE_POOL_SIZE; i++) {
+      const ring = this.shockwaves[i];
+      ring.active = false;
+      ring.mesh.visible = false;
+      ring.mat.opacity = 0;
+    }
+
+    this.dummyPos.set(0, -100, 0);
+    this.dummyQuat.identity();
+    this.dummyScale.setScalar(0.0001);
+    this.dummyMatrix.compose(this.dummyPos, this.dummyQuat, this.dummyScale);
+    for (let i = 0; i < SHARD_HALF_POOL; i++) {
+      this.cubeShards[i].active = false;
+      this.tetraShards[i].active = false;
+      this.cubeShardMesh.setMatrixAt(i, this.dummyMatrix);
+      this.tetraShardMesh.setMatrixAt(i, this.dummyMatrix);
+    }
+    this.cubeShardMesh.instanceMatrix.needsUpdate = true;
+    this.tetraShardMesh.instanceMatrix.needsUpdate = true;
+
     this.speedLineMat.opacity = 0;
     this.speedLineMesh.visible = false;
   }
@@ -572,6 +1039,13 @@ export class ParticleSystem {
     this.dustMat.dispose();
     this.speedLineGeo.dispose();
     this.speedLineMat.dispose();
+    this.shockwaveGeo.dispose();
+    for (let i = 0; i < this.shockwaves.length; i++) {
+      this.shockwaves[i].mat.dispose();
+    }
+    this.cubeShardGeo.dispose();
+    this.tetraShardGeo.dispose();
+    this.shardMat.dispose();
     this.softTex.dispose();
   }
 }
